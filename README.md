@@ -2,6 +2,8 @@
 
 **Multimodal RAG system for document intelligence.** Upload reports, scans, slides and spreadsheets, ask in plain language, and get answers that link to the exact sentence, table row, chart bar or scanned line they came from.
 
+**Live site: <https://documind-ai-6uhz.onrender.com>** (free hosting, so the first visit after a quiet spell takes about a minute to wake up)
+
 [![Tests](https://github.com/vutkuriakshitha/documind-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/vutkuriakshitha/documind-ai/actions/workflows/tests.yml)
 
 ![The hero animation: a scan line passes over three pages, a table, a chart and a paragraph lift out and join into one cited answer](docs/hero.gif)
