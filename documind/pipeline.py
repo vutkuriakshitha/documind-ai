@@ -1,22 +1,29 @@
-"""DocuMind service: ties together ingestion, indexing, retrieval, answers and the source viewer."""
+"""DocuMind service: ties together ingestion, indexing, retrieval, answers and the source viewer.
+
+There are two libraries. The samples come with the program, are the same for everybody and live in
+a small SQLite file next to it. People's own documents live in the main database."""
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import shutil
 import threading
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
 from .chunking import chunk_elements
 from .config import Settings, get_settings
+from .db import SQLite, connect
 from .embeddings import get_embedder
+from .files import Files
 from .generation import OVERVIEW_RE, Generator, contextualize_query
 from .ingestion import SUPPORTED_EXTENSIONS, file_kind, parse_document
 from .ingestion.base import Element, Progress, markdown_rows
@@ -24,9 +31,10 @@ from .ingestion.charts import describe_chart, read_chart_values
 from .ingestion.ocr import ocr_image
 from .ingestion.vision import caption_figure
 from .llm import get_client
-from .retrieval import HybridIndex, RetrievedChunk, tokenize
+from .retrieval import HybridSearch, MemorySearch, PostgresSearch, RetrievedChunk
 from .store import LOCAL, SAMPLES, ChunkRecord, Store, new_id
-from .viewer import load_layout, locate, page_sizes, render_page, save_layout
+from .viewer import layout_json, load_layout, locate, page_sizes, render_page
+from .words import tokenize
 
 log = logging.getLogger(__name__)
 
@@ -54,116 +62,136 @@ class LimitReached(ValueError):
     """A public-hosting limit was hit."""
 
 
+@dataclass
+class Library:
+    store: Store
+    files: Files
+
+
 class DocuMind:
     def __init__(self, settings: Settings | None = None):
         self.settings = s = settings or get_settings()
-        self._copy_seed()
-        s.ensure_dirs()
-        self.store = Store(s.db_path)
+        samples_dir = s.data_dir / "samples"
+        if s.seed_dir and s.seed_dir.is_dir() and not samples_dir.exists():
+            shutil.copytree(s.seed_dir, samples_dir)
+            log.info("Copied the prepared samples from %s", s.seed_dir)
+        self.db = connect(s.database, s.database_pool)
+        self.store = Store(self.db)
+        self.files = Files(s.data_dir, self.db if self.db.kind == "postgres" else None, s.file_cache_mb)
+        self.own = Library(self.store, self.files)
+        self.shared = Library(Store(SQLite(samples_dir / "library.sqlite3")), Files(samples_dir))
         self.embedder = get_embedder(s.embedding_model_dir, s.threads)
-        self.index = HybridIndex(self.store, self.embedder)
-        self.generator = Generator(self.embedder, s.llm_model, s.llm_effort, s.llm_max_tokens)
-        self._progress: dict[str, dict] = {}
+        self.index = HybridSearch(self.embedder, MemorySearch(self.shared.store),
+                                  PostgresSearch(self.db) if self.db.kind == "postgres" else MemorySearch(self.store))
+        self.generator = Generator(self.embedder, s)
+        self._answers: OrderedDict[str, list[dict]] = OrderedDict()
+        self._answers_lock = threading.Lock()
         self._processing = threading.Lock()  # one document at a time keeps memory use predictable
-        for doc in self.store.list_documents():  # interrupted by a restart
-            if doc["status"] == "processing":
-                self.store.update_document(doc["id"], status="queued")
+        for library in (self.shared, self.own):
+            library.store.requeue_outdated(self.embedder.name)
 
-    def _copy_seed(self) -> None:
-        """Start from the data directory prepared at build time, if there is one."""
-        s = self.settings
-        if s.seed_dir and s.seed_dir.exists() and not s.db_path.exists():
-            shutil.copytree(s.seed_dir, s.data_dir, dirs_exist_ok=True)
-            log.info("Copied prepared data from %s", s.seed_dir)
-
-    # ------------------------------------------------------------------ files on disk
-    # Paths are stored relative to the data directory so that it can be moved or copied.
-    def _path(self, stored: str) -> Path:
-        path = Path(stored)
-        return path if path.is_absolute() else self.settings.data_dir / path
-
-    def file_path(self, doc: dict) -> Path:
-        return self._path(doc["stored_path"])
-
-    def figure_path(self, chunk: ChunkRecord) -> Path | None:
-        return self._path(chunk.figure_path) if chunk.figure_path else None
-
-    def _layout_path(self, doc_id: str) -> Path:
-        return self.settings.layouts_dir / f"{doc_id}.json"
+    def _library(self, doc: dict) -> Library:
+        return self.shared if doc["workspace"] == SAMPLES else self.own
 
     # ------------------------------------------------------------------ ingestion
-    def add_file(self, filename: str, data: bytes, workspace: str = LOCAL) -> dict:
+    def add_file(self, filename: str, data: bytes, workspace: str = LOCAL, max_docs: int | None = None,
+                 max_bytes: int | None = None, collection_id: str | None = None) -> dict:
         """Validate and store an uploaded file. Returns the document record (status 'queued')."""
-        filename = Path(filename.replace("\\", "/")).name or "upload"
+        filename = Path(filename.replace("\\", "/")).name[:200] or "upload"
         kind = file_kind(filename)
         if not data:
             raise ValueError("The file is empty")
         if len(data) > self.settings.max_upload_mb * 1024 * 1024:
             raise ValueError(f"The file is larger than the {self.settings.max_upload_mb} MB limit")
         sha = hashlib.sha256(data).hexdigest()
-        visible = self.visible(workspace) if workspace != SAMPLES else []
-        existing = self.store.find_by_hash(sha, workspace) or next((d for d in visible if d["sha256"] == sha), None)
+        store, files, doc_id = self.store, self.files, new_id()
+        if workspace == SAMPLES:
+            store, files = self.shared.store, self.shared.files
+            doc_id = hashlib.sha256(f"{filename}:{sha}".encode()).hexdigest()[:16]  # the same in every build, so saved chats keep working
+        existing = store.find_by_hash(sha, workspace) or next((d for d in self.samples(workspace) if d["sha256"] == sha), None)
         if existing:
             raise DuplicateDocument(existing)
-        if self.settings.public_mode and workspace != SAMPLES:
-            if sum(d["workspace"] == workspace for d in visible) >= self.settings.max_docs_per_visitor:
-                raise LimitReached(f"This demo keeps up to {self.settings.max_docs_per_visitor} documents. Remove one to add another.")
-        stored = Path("uploads") / f"{new_id()}{Path(filename).suffix.lower()}"
-        (self.settings.data_dir / stored).write_bytes(data)
-        return self.store.add_document(filename=filename, file_type=kind, stored_path=stored.as_posix(), sha256=sha,
-                                       size_bytes=len(data), workspace=workspace)
+        if max_docs or max_bytes:
+            used = store.usage(workspace)
+            if max_docs and used["documents"] >= max_docs:
+                raise LimitReached(f"You can keep up to {max_docs} documents. Remove one to add another.")
+            if max_bytes and used["bytes"] + len(data) > max_bytes:
+                raise LimitReached(f"This file doesn't fit in your {max_bytes // 1048576} MB of storage. Remove a document to make room.")
+        if self.settings.total_storage_mb and store.total_bytes() + len(data) > self.settings.total_storage_mb * 1048576:
+            raise LimitReached("DocuMind's storage is full at the moment. Please try again later.")
+        key = f"uploads/{doc_id}{Path(filename).suffix.lower()}"
+        files.save(key, data)
+        return store.add_document(filename=filename, file_type=kind, stored_path=key, sha256=sha, size_bytes=len(data),
+                                  workspace=workspace, doc_id=doc_id, collection_id=collection_id)
 
-    def _report(self, doc_id: str) -> Progress:
+    def _reporter(self, store: Store, doc_id: str) -> Progress:
+        """Saves progress where any server can read it, at most about once a second."""
+        last = {"stage": "", "at": 0.0}
+
         def report(stage: str, done: int, total: int, detail: str = "") -> None:
+            now = time.monotonic()
+            if stage == last["stage"] and now - last["at"] < 0.8:
+                return
+            last.update(stage=stage, at=now)
             start, end = STAGES[stage]
-            share = done / total if total else 1.0
-            self._progress[doc_id] = {"stage": stage, "progress": round(start + (end - start) * share, 3), "detail": detail}
+            store.report_progress(doc_id, stage, round(start + (end - start) * (done / total if total else 1.0), 3), detail)
         return report
 
-    def process(self, doc_id: str) -> dict | None:
-        """Parse, enrich, chunk and index a stored document."""
+    def process_next(self) -> bool:
+        """Process the next waiting document. False when there is none."""
         with self._processing:
-            doc = self.store.get_document(doc_id)
-            if doc is None:  # deleted while waiting
-                return None
-            s, report, started = self.settings, self._report(doc_id), time.time()
-            self.store.update_document(doc_id, status="processing", error=None)
-            report("read", 0, 1)
-            try:
-                parsed = parse_document(self.file_path(doc), enable_ocr=s.enable_ocr, ocr_backend=s.ocr_backend,
-                                        min_text_chars=s.min_text_chars_for_digital_page, min_image_size=s.min_image_size,
-                                        max_pages=s.max_pages, progress=report)
-                figures = self._enrich_figures(doc_id, parsed.elements, parsed.warnings, report)
-                chunks = chunk_elements([e for e in parsed.elements if e.text.strip()], s.chunk_size, s.chunk_overlap)
-                title = parsed.title or Path(doc["filename"]).stem.replace("_", " ").replace("-", " ").strip().capitalize()
-                kept = [i for i, e in enumerate(parsed.elements) if e.text.strip()]
-                rows = [{
-                    "id": new_id(), "type": c.type, "text": c.text, "embed_text": c.embed_text(title), "page": c.page,
-                    "section": c.section, "metadata": c.metadata,
-                    "figure_path": figures.get(kept[c.element_index]) if c.element_index is not None else None,
-                } for c in chunks]
-                embeddings = np.zeros((len(rows), self.embedder.dimensions), dtype=np.float32)
-                for i in range(0, len(rows), 16):
-                    report("index", i, len(rows), f"Passage {i + 1} of {len(rows)}")
-                    embeddings[i : i + 16] = self.embedder.embed([r["embed_text"] for r in rows[i : i + 16]])
-                if not rows:
-                    parsed.warnings.append("No text, tables or figures could be read from this document")
-                save_layout(self._layout_path(doc_id), parsed.ocr_words, parsed.blocks)
-                if self.store.get_document(doc_id) is None:  # deleted while processing
-                    self._remove_files(doc)
-                    return None
-                self.store.replace_chunks(doc_id, rows, embeddings)
-                stats = dict(Counter(r["type"] for r in rows), processing_seconds=round(time.time() - started, 2))
-                self.store.update_document(doc_id, status="ready", title=title, num_pages=parsed.num_pages,
-                                           num_chunks=len(rows), stats=stats, warnings=parsed.warnings)
-            except Exception as exc:
-                log.exception("Processing failed for %s", doc["filename"])
-                self.store.update_document(doc_id, status="failed", error=_friendly_error(exc))
-            finally:
-                self._progress.pop(doc_id, None)
-            return self.store.get_document(doc_id)
+            for library in (self.shared, self.own):
+                doc = library.store.claim_next()
+                if doc:
+                    self._process(library, doc)
+                    return True
+        return False
 
-    def _enrich_figures(self, doc_id: str, elements: list[Element], warnings: list[str], report: Progress) -> dict[int, str]:
+    def process(self, doc_id: str) -> dict | None:
+        """Process waiting documents until this one is done."""
+        while True:
+            doc = self.store.get_document(doc_id) or self.shared.store.get_document(doc_id)
+            if doc is None or doc["status"] in ("ready", "failed"):
+                return doc
+            if not self.process_next():
+                time.sleep(0.05)  # another thread or server has it
+
+    def _process(self, library: Library, doc: dict) -> None:
+        """Parse, enrich, chunk and index a stored document."""
+        s, store, files, doc_id, started = self.settings, library.store, library.files, doc["id"], time.time()
+        report = self._reporter(store, doc_id)
+        try:
+            parsed = parse_document(files.path(doc["stored_path"]), enable_ocr=s.enable_ocr, ocr_backend=s.ocr_backend,
+                                    min_text_chars=s.min_text_chars_for_digital_page, min_image_size=s.min_image_size,
+                                    max_pages=s.max_pages, progress=report)
+            figures = self._enrich_figures(doc_id, files, parsed.elements, parsed.warnings, report)
+            chunks = chunk_elements([e for e in parsed.elements if e.text.strip()], s.chunk_size, s.chunk_overlap)
+            title = parsed.title or Path(doc["filename"]).stem.replace("_", " ").replace("-", " ").strip().capitalize()
+            kept = [i for i, e in enumerate(parsed.elements) if e.text.strip()]
+            rows = [{
+                # The same text in the same place keeps its id when a document is processed again.
+                "id": hashlib.sha256(f"{doc_id}:{i}:{c.text}".encode("utf-8", "ignore")).hexdigest()[:16],
+                "type": c.type, "text": c.text, "page": c.page, "section": c.section, "metadata": c.metadata,
+                "figure_path": figures.get(kept[c.element_index]) if c.element_index is not None else None,
+            } for i, c in enumerate(chunks)]
+            embeddings = np.zeros((len(rows), self.embedder.dimensions), dtype=np.float32)
+            for i in range(0, len(rows), 16):
+                report("index", i, len(rows), f"Passage {i + 1} of {len(rows)}")
+                embeddings[i : i + 16] = self.embedder.embed([c.embed_text(title) for c in chunks[i : i + 16]])
+            if not rows:
+                parsed.warnings.append("No text, tables or figures could be read from this document")
+            layout = f"layouts/{doc_id}/{new_id()}.json"
+            files.delete(f"layouts/{doc_id}/")
+            files.save(layout, layout_json(parsed.ocr_words, parsed.blocks))
+            stats = dict(Counter(r["type"] for r in rows), processing_seconds=round(time.time() - started, 2), layout=layout)
+            if not store.finish_document(doc_id, rows, embeddings, self.embedder.name, title=title, num_pages=parsed.num_pages,
+                                         stats=stats, warnings=parsed.warnings):
+                self._remove_files(library, doc)  # deleted while it was being processed
+        except Exception as exc:
+            log.exception("Processing failed for document %s", doc_id)
+            store.update_document(doc_id, status="failed", error=_friendly_error(exc))
+
+    def _enrich_figures(self, doc_id: str, files: Files, elements: list[Element], warnings: list[str], report: Progress) -> dict[int, str]:
         """OCR each figure, describe it with the vision model when available, and save its image.
         Returns stored image paths by element index."""
         s = self.settings
@@ -175,11 +203,8 @@ class DocuMind:
             context = next((e.text for e in reversed(elements[:i]) if e.type == "text" and e.text.strip()), "")
             parts = [el.text.strip()] if el.text.strip() else []
             if el.image_bytes:
-                stored = Path("figures") / doc_id / f"figure_{i}.png"
-                path = s.data_dir / stored
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(el.image_bytes)
-                paths[i] = stored.as_posix()
+                paths[i] = f"figures/{doc_id}/figure_{i}.png"
+                files.save(paths[i], el.image_bytes)
                 if vision_on and done < s.max_figures_captioned_per_doc:
                     caption = caption_figure(el.image_bytes, s.llm_model, context)
                     if caption:
@@ -216,6 +241,10 @@ class DocuMind:
         """Register bundled sample files that aren't stored yet. Returns the ids to process."""
         ids = []
         if self.settings.seed_samples and self.settings.samples_dir.is_dir():
+            files_now = {f.name for f in self.settings.samples_dir.iterdir()}
+            for old in self.shared.store.list_documents(SAMPLES):
+                if old["filename"] not in files_now:
+                    self.shared.store.delete_document(old["id"])
             # Oldest first in the list means last on screen, so add them in reverse.
             order = {name: i for i, name in enumerate(SAMPLE_QUESTIONS)}
             files = [f for f in self.settings.samples_dir.iterdir() if f.suffix.lower() in SUPPORTED_EXTENSIONS]
@@ -227,23 +256,39 @@ class DocuMind:
         return ids
 
     # ------------------------------------------------------------------ library
+    def samples(self, workspace: str) -> list[dict]:
+        """The samples that a workspace hasn't removed."""
+        if not self.settings.seed_samples or workspace == SAMPLES:
+            return []
+        docs = self.shared.store.list_documents(SAMPLES)
+        hidden = self.store.hidden(workspace) if docs else set()
+        return [{**d, "sample": True} for d in docs if d["id"] not in hidden]
+
     def visible(self, workspace: str = LOCAL) -> list[dict]:
-        """Documents a workspace can see, with live progress for those still processing."""
-        docs = self.store.visible_documents(workspace)
-        for d in docs:
-            waiting = {"stage": "queued", "progress": 0.0, "detail": ""}
-            d.update(self._progress.get(d["id"], waiting) if d["status"] in ("queued", "processing")
-                     else {"stage": d["status"], "progress": 1.0, "detail": ""})
-            d["sample"] = d["workspace"] == SAMPLES
-        return docs
+        """A workspace's own documents, then the samples."""
+        if workspace == SAMPLES:
+            return [{**d, "sample": True} for d in self.shared.store.list_documents(SAMPLES)]
+        return [{**d, "sample": False} for d in self.store.list_documents(workspace)] + self.samples(workspace)
 
     def get(self, doc_id: str, workspace: str = LOCAL) -> dict | None:
-        return next((d for d in self.visible(workspace) if d["id"] == doc_id), None)
+        doc = self.store.get_document(doc_id)
+        if doc:
+            return {**doc, "sample": False} if doc["workspace"] == workspace else None
+        return next((d for d in (self.samples(workspace) or self.visible(workspace)) if d["id"] == doc_id), None)
 
     def get_chunk(self, chunk_id: str, workspace: str = LOCAL) -> tuple[ChunkRecord, dict] | None:
-        chunk = self.store.get_chunk(chunk_id)
+        chunk = self.store.get_chunk(chunk_id) or self.shared.store.get_chunk(chunk_id)
         doc = self.get(chunk.doc_id, workspace) if chunk else None
         return (chunk, doc) if doc else None
+
+    def get_chunks(self, doc: dict) -> list[ChunkRecord]:
+        return self._library(doc).store.get_chunks(doc["id"])
+
+    def file_path(self, doc: dict) -> Path:
+        return self._library(doc).files.path(doc["stored_path"])
+
+    def figure_path(self, chunk: ChunkRecord, doc: dict) -> Path | None:
+        return self._library(doc).files.path(chunk.figure_path) if chunk.figure_path else None
 
     def delete(self, doc_id: str, workspace: str = LOCAL) -> bool:
         """Delete a document. Samples are shared, so they are hidden for this workspace instead."""
@@ -254,102 +299,135 @@ class DocuMind:
             self.store.hide_document(workspace, doc_id)
             return True
         self.store.delete_document(doc_id)
-        self._remove_files(doc)
+        self._remove_files(self.own, doc)
         return True
 
-    def _remove_files(self, doc: dict) -> None:
-        self.file_path(doc).unlink(missing_ok=True)
-        self._layout_path(doc["id"]).unlink(missing_ok=True)
-        for folder in (self.settings.figures_dir, self.settings.pages_dir):
-            shutil.rmtree(folder / doc["id"], ignore_errors=True)
+    def delete_workspace(self, workspace: str) -> int:
+        docs = self.store.list_documents(workspace)
+        for doc in docs:
+            self.store.delete_document(doc["id"])
+            self._remove_files(self.own, doc)
+        with self.db.tx() as t:
+            t.run("DELETE FROM hidden WHERE workspace=?", (workspace,))
+            t.run("DELETE FROM collections WHERE workspace=?", (workspace,))
+        return len(docs)
 
-    def purge_expired(self, now: float | None = None) -> int:
-        """Remove visitors' uploads older than the time limit (public hosting only)."""
-        if not self.settings.public_mode:
-            return 0
-        cutoff = (now or time.time()) - self.settings.upload_ttl_hours * 3600
-        expired = [d for d in self.store.list_documents()
-                   if d["workspace"] != SAMPLES and d["created_at"] < cutoff and d["status"] != "processing"]
-        for d in expired:
-            self.store.delete_document(d["id"])
-            self._remove_files(d)
-        return len(expired)
+    @staticmethod
+    def _remove_files(library: Library, doc: dict) -> None:
+        library.files.delete(doc["stored_path"], *(f"{folder}/{doc['id']}/" for folder in ("figures", "layouts", "pages")))
 
     # ------------------------------------------------------------------ source viewer
+    def _layout(self, doc: dict) -> dict:
+        key = doc["stats"].get("layout")
+        return load_layout(self._library(doc).files.path(key)) if key else {"words": {}, "blocks": []}
+
     def view(self, doc: dict) -> dict:
         """Everything the viewer needs to lay out a document."""
-        blocks = load_layout(self._layout_path(doc["id"]))["blocks"]
+        blocks = self._layout(doc)["blocks"]
         base = {"id": doc["id"], "filename": doc["filename"], "title": doc["title"], "file_type": doc["file_type"]}
         if blocks:
-            figures = {c.metadata["block"]: c.id for c in self.store.get_chunks(doc["id"]) if c.type == "figure" and c.figure_path and "block" in c.metadata}
+            figures = {c.metadata["block"]: c.id for c in self.get_chunks(doc) if c.type == "figure" and c.figure_path and "block" in c.metadata}
             return {**base, "view": "flow", "slides": doc["file_type"] == "pptx", "num_pages": doc["num_pages"],
                     "blocks": [{**b, "text": " ".join(b["text"].split()), "figure_chunk": figures.get(b["id"])} for b in blocks]}
         sizes = page_sizes(str(self.file_path(doc)), doc["file_type"])
         return {**base, "view": "page", "num_pages": len(sizes), "pages": [{"width": w, "height": h} for w, h in sizes]}
 
     def page_image(self, doc: dict, page: int) -> Path:
-        return render_page(self.file_path(doc), doc["file_type"], page, self.settings.pages_dir / doc["id"])
+        files, key = self._library(doc).files, f"pages/{doc['id']}/{page}.webp"
+        return files.cached(key) or files.cache(key, render_page(self.file_path(doc), doc["file_type"], page))
 
     def locate(self, chunk: ChunkRecord, doc: dict, claim: str = "") -> dict:
-        layout = load_layout(self._layout_path(doc["id"]))
-        found = locate(chunk, doc["file_type"], self.file_path(doc), layout, claim, self.embedder.embed)
+        found = locate(chunk, doc["file_type"], self.file_path(doc), self._layout(doc), claim, self.embedder.embed)
         return {**found, "doc_id": doc["id"], "filename": doc["filename"], "type": chunk.type, "section": chunk.section}
 
     # ------------------------------------------------------------------ querying
+    def ready(self, workspace: str = LOCAL, doc_ids: list[str] | None = None) -> list[dict]:
+        return [d for d in self.visible(workspace) if d["status"] == "ready" and (not doc_ids or d["id"] in doc_ids)]
+
     def search(self, query: str, top_k: int | None = None, doc_ids: list[str] | None = None, workspace: str = LOCAL) -> list[RetrievedChunk]:
+        return self._search(query, self.ready(workspace, doc_ids), top_k)
+
+    def _search(self, query: str, docs: list[dict], top_k: int | None = None) -> list[RetrievedChunk]:
         s = self.settings
-        allowed = {d["id"] for d in self.visible(workspace)}
-        if doc_ids:
-            allowed &= set(doc_ids)
-        return self.index.search(query, top_k=top_k or s.top_k, doc_ids=sorted(allowed), candidate_pool=s.candidate_pool,
-                                 mmr_lambda=s.mmr_lambda, min_relevance=s.min_relevance)
+        return self.index.search(query, docs, top_k or s.top_k, s.candidate_pool, s.mmr_lambda, s.min_relevance)
 
     def doc_names(self, workspace: str = LOCAL) -> dict[str, str]:
         return {d["id"]: d["filename"] for d in self.visible(workspace)}
 
     def ask_stream(self, question: str, doc_ids: list[str] | None = None, history: list[dict] | None = None,
-                   top_k: int | None = None, workspace: str = LOCAL) -> Iterator[dict]:
-        names = self.doc_names(workspace)
-        overview = self._overview_scope(question, doc_ids, workspace) if OVERVIEW_RE.search(question) else None
+                   top_k: int | None = None, workspace: str = LOCAL, written: bool = True) -> Iterator[dict]:
+        """Yield the answer as events. The same question about the same documents is answered from memory."""
+        docs = self.ready(workspace, doc_ids)
+        written = written and self.generator.llm_available
+        about = [question.strip().lower(), sorted((d["id"], d["indexed_at"]) for d in docs), (history or [])[-6:], top_k, written]
+        key = hashlib.sha256(json.dumps(about).encode()).hexdigest()
+        with self._answers_lock:
+            known = self._answers.get(key)
+            if known:
+                self._answers.move_to_end(key)
+        if known:
+            yield from known
+            return
+        events = []
+        for event in self._answer(question, docs, history, top_k, written):
+            events.append(event)
+            yield event
+        if self.settings.answer_cache and events and events[-1]["type"] == "done" and not events[-1]["notes"]:
+            with self._answers_lock:
+                self._answers[key] = events
+                while len(self._answers) > self.settings.answer_cache:
+                    self._answers.popitem(last=False)
+
+    def _answer(self, question: str, docs: list[dict], history: list[dict] | None, top_k: int | None, written: bool) -> Iterator[dict]:
+        names = {d["id"]: d["filename"] for d in docs}
+        overview = self._overview_scope(question, docs) if OVERVIEW_RE.search(question) else None
         if overview:
             results = self.index.representative(overview, 5)
-            yield from self.generator.stream(question, results, names, history, retrieval_query=question, overview=True)
-            return
+            return self.generator.stream(question, results, names, history, retrieval_query=question, overview=True, written=written)
         query = contextualize_query(question, history)
-        results = self.search(query, top_k, doc_ids, workspace)
-        yield from self.generator.stream(question, results, names, history, retrieval_query=query)
+        return self.generator.stream(question, self._search(query, docs, top_k), names, history, retrieval_query=query, written=written)
 
-    def _overview_scope(self, question: str, doc_ids: list[str] | None, workspace: str) -> list[str]:
+    @staticmethod
+    def _overview_scope(question: str, docs: list[dict]) -> list[dict]:
         """Which documents a request like "summarise the trial report" is about."""
-        docs = [d for d in self.visible(workspace) if d["status"] == "ready" and (not doc_ids or d["id"] in doc_ids)]
         subject = set(tokenize(OVERVIEW_RE.sub(" ", question))) - set(tokenize("document file report paper slides deck library everything all give me please show tell key main"))
         if len(docs) > 1 and subject:
             shared = [len(subject & set(tokenize(re.sub(r"[_.-]", " ", d["filename"]) + " " + (d["title"] or "")))) for d in docs]
             if max(shared):
-                return [docs[int(np.argmax(shared))]["id"]]
+                return [docs[int(np.argmax(shared))]]
             return []  # about a topic rather than a document: use normal retrieval
-        return [d["id"] for d in docs]
+        return docs
 
     def ask(self, question: str, doc_ids: list[str] | None = None, history: list[dict] | None = None,
-            top_k: int | None = None, workspace: str = LOCAL) -> dict:
+            top_k: int | None = None, workspace: str = LOCAL, written: bool = True) -> dict:
         final: dict = {}
-        for event in self.ask_stream(question, doc_ids, history, top_k, workspace):
+        for event in self.ask_stream(question, doc_ids, history, top_k, workspace, written):
             if event["type"] == "done":
                 final = {k: v for k, v in event.items() if k != "type"}
         return final
 
     def suggestions(self, doc_ids: list[str] | None = None, workspace: str = LOCAL, limit: int = 4) -> list[dict]:
         """Questions the visible documents can answer."""
-        docs = [d for d in self.visible(workspace) if d["status"] == "ready" and (not doc_ids or d["id"] in doc_ids)]
         pools = []
-        for d in docs:
+        for d in self.ready(workspace, doc_ids):
             questions = SAMPLE_QUESTIONS.get(d["filename"]) if d["sample"] else self._questions_from_content(d)
             pools.append([{"question": q, "doc_id": d["id"], "filename": d["filename"]} for q in questions or []])
         # Take turns between documents so that every one is represented.
         return [pool[i] for i in range(max(map(len, pools), default=0)) for pool in pools if i < len(pool)][:limit]
 
+    def follow_ups(self, reply: dict, asked: list[str], workspace: str = LOCAL, limit: int = 3) -> list[str]:
+        """What someone could ask next: other questions that the cited documents can answer."""
+        cited = [s["doc_id"] for s in reply.get("sources", []) if s["n"] in reply.get("citations", [])]
+        said = [set(tokenize(q)) for q in asked]
+        out = []
+        for s in self.suggestions(list(dict.fromkeys(cited)), workspace, 12) if cited else []:
+            words = set(tokenize(s["question"]))
+            if not any(words and len(words & x) / len(words) > 0.6 for x in said) and s["question"] not in out:
+                out.append(s["question"])
+        return out[:limit]
+
     def _questions_from_content(self, doc: dict) -> list[str]:
-        chunks = self.store.get_chunks(doc["id"])
+        chunks = self.get_chunks(doc)
         questions = []
         for c in chunks:
             rows = markdown_rows(c.text) if c.type == "table" else []
@@ -369,19 +447,21 @@ class DocuMind:
         return ["Summarise the key points"] + questions if chunks else []
 
     def status(self) -> dict:
-        docs = self.store.list_documents()
+        s = self.settings
         return {
-            "documents": len(docs),
-            "ready": sum(d["status"] == "ready" for d in docs),
-            "chunks": sum(d["num_chunks"] or 0 for d in docs if d["status"] == "ready"),
+            "samples": sum(d["status"] == "ready" for d in self.shared.store.list_documents(SAMPLES)),
+            "database": self.db.kind,
             "embedder": self.embedder.name,
-            "llm_available": self.generator.llm_available,
-            "llm_model": self.settings.llm_model if self.generator.llm_available else None,
-            "ocr": self.settings.enable_ocr,
-            "public_mode": self.settings.public_mode,
-            "max_upload_mb": self.settings.max_upload_mb,
-            "upload_ttl_hours": self.settings.upload_ttl_hours if self.settings.public_mode else None,
+            "written_answers": self.generator.llm_available,
+            "ocr": s.enable_ocr,
+            "public_mode": s.public_mode,
+            "max_upload_mb": s.max_upload_mb,
+            "upload_ttl_hours": s.upload_ttl_hours if s.public_mode else None,
         }
+
+    def close(self) -> None:
+        self.shared.store.close()
+        self.store.close()
 
 
 def _in_sentence(label: str) -> str:

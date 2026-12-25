@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 from documind import generation
 from documind.generation import contextualize_query, parse_citations, score_confidence
+from documind.llm import Claude
 
 
 def test_parse_citations_dedupes_and_validates():
@@ -43,7 +44,7 @@ class FakeStream:
         return SimpleNamespace(model="claude-opus-5-5", stop_reason="end_turn")
 
 
-def fake_client(chunks, calls, error=None):
+def claude(chunks, calls, error=None):
     @contextmanager
     def stream(**kwargs):
         calls.append(kwargs)
@@ -51,13 +52,12 @@ def fake_client(chunks, calls, error=None):
             raise error
         yield FakeStream(chunks)
 
-    return SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream)))
+    return Claude(SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(stream=stream))), "claude-opus-5-5", "medium", 8000)
 
 
 def test_language_model_answers_stream_and_cite(indexed, monkeypatch):
     calls = []
-    monkeypatch.setattr(generation, "get_client",
-                        lambda: fake_client(["Nausea affected ", "12% of patients on 20 mg [1]."], calls))
+    monkeypatch.setattr(generation, "get_model", lambda settings: claude(["Nausea affected ", "12% of patients on 20 mg [1]."], calls))
     events = list(indexed.ask_stream("How common was nausea?", history=[
         {"role": "user", "content": "Tell me about the trial"}, {"role": "assistant", "content": "It tested Glucora [1]."}]))
     kinds = [e["type"] for e in events]
@@ -74,7 +74,7 @@ def test_language_model_answers_stream_and_cite(indexed, monkeypatch):
 
 
 def test_language_model_failure_falls_back_to_quotes(indexed, monkeypatch):
-    monkeypatch.setattr(generation, "get_client", lambda: fake_client([], [], error=RuntimeError("boom")))
+    monkeypatch.setattr(generation, "get_model", lambda settings: claude([], [], error=RuntimeError("boom")))
     done = indexed.ask("How common was nausea?")
     assert done["mode"] == "extractive" and "12%" in done["answer"]
-    assert any("RuntimeError" in n for n in done["notes"])
+    assert any("busy" in n for n in done["notes"])

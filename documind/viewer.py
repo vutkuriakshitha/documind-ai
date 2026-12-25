@@ -21,8 +21,8 @@ from PIL import Image, ImageOps
 from .chunking import split_sentences
 from .ingestion.base import markdown_rows
 from .ingestion.pdf import TEXT_FLAGS
-from .retrieval import tokenize
 from .store import ChunkRecord
+from .words import tokenize
 
 PAGE_WIDTH = 1240  # pixels; sharp on high-density screens at the viewer's size
 Box = list[float]  # x0, y0, x1, y1 as fractions of the page
@@ -36,35 +36,26 @@ class PageNotFound(LookupError):
 
 
 # ------------------------------------------------------------------ layouts
-def save_layout(path: Path, ocr_words: dict[int, list[list]], blocks: list[dict]) -> None:
-    path.write_text(json.dumps({"words": ocr_words, "blocks": blocks}, ensure_ascii=False, default=str), encoding="utf-8")
+def layout_json(ocr_words: dict[int, list[list]], blocks: list[dict]) -> bytes:
+    return json.dumps({"words": ocr_words, "blocks": blocks}, ensure_ascii=True, default=str).encode()
 
 
 @lru_cache(maxsize=32)
-def _read_layout(path: str, modified: float) -> dict:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
-
-
 def load_layout(path: Path) -> dict:
-    if not path.exists():
-        return {"words": {}, "blocks": []}
-    return _read_layout(str(path), path.stat().st_mtime)
+    """`path` is new for every processing run, so the cache never goes stale."""
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 # ------------------------------------------------------------------ page images
-def render_page(source: Path, kind: str, page: int, cache_dir: Path) -> Path:
-    """Return the path of a WebP image of a PDF page or an uploaded picture, rendering it once."""
-    out = cache_dir / f"{page}.webp"
-    if out.exists():
-        return out
+def render_page(source: Path, kind: str, page: int) -> bytes:
+    """A PDF page or an uploaded picture as a WebP image."""
     with _render_lock:
         if kind == "pdf":
             with fitz.open(source) as doc:
                 if not 1 <= page <= doc.page_count:
                     raise PageNotFound(page)
                 p = doc[page - 1]
-                zoom = PAGE_WIDTH / p.rect.width
-                zoom = min(zoom, 2200 / p.rect.height)
+                zoom = min(PAGE_WIDTH / p.rect.width, 2200 / p.rect.height)
                 pix = p.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
                 img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
         elif kind == "image" and page == 1:
@@ -74,9 +65,7 @@ def render_page(source: Path, kind: str, page: int, cache_dir: Path) -> Path:
             raise PageNotFound(page)
         buf = io.BytesIO()
         img.save(buf, format="WEBP", quality=86, method=3)
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(buf.getvalue())
-    return out
+        return buf.getvalue()
 
 
 @lru_cache(maxsize=256)

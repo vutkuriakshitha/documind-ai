@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
             pages = dm.view(doc).get("pages", [])
             for page in range(1, len(pages) + 1):
                 dm.page_image(doc, page)
-        dm.store.close()
+        dm.close()
     elif args.cmd == "list":
         for d in dm.store.list_documents():
             print(f"{d['id']}  {d['status']:<10} {d['num_chunks'] or 0:>4} chunks  {d['filename']}")

@@ -14,6 +14,7 @@ import numpy as np
 
 MAX_TOKENS = 256
 BATCH_SIZE = 8
+RECENT = 3000  # short texts whose vectors are kept, about 6 MB
 
 
 class Embedder:
@@ -35,15 +36,28 @@ class Embedder:
         self._tokenizer.enable_truncation(MAX_TOKENS)
         self._tokenizer.enable_padding()
         self._lock = threading.Lock()
+        self._recent: dict[str, np.ndarray] = {}  # sentences are often compared again: in follow-ups, tools and citations
 
     def embed(self, texts: list[str]) -> np.ndarray:
         """Unit-length vectors, one row per text."""
         out = np.zeros((len(texts), self.dimensions), dtype=np.float32)
+        new = []
+        for i, text in enumerate(texts):
+            known = self._recent.get(text)
+            if known is None:
+                new.append(i)
+            else:
+                out[i] = known
         # Similar lengths are batched together to avoid padding short texts.
-        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
-        for start in range(0, len(order), BATCH_SIZE):
-            batch = order[start : start + BATCH_SIZE]
+        new.sort(key=lambda i: len(texts[i]))
+        for start in range(0, len(new), BATCH_SIZE):
+            batch = new[start : start + BATCH_SIZE]
             out[batch] = self._run([texts[i] for i in batch])
+        if len(self._recent) > RECENT:
+            self._recent = {}
+        for i in new:
+            if len(texts[i]) < 400:
+                self._recent[texts[i]] = out[i].copy()
         return out
 
     def _run(self, texts: list[str]) -> np.ndarray:

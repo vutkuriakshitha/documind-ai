@@ -1,22 +1,12 @@
 import json
-import time
 
 import pytest
 from fastapi.testclient import TestClient
 
 from documind.api import create_app
+from documind.jobs import clean_up
 from documind.pipeline import DocuMind
-from tests.conftest import make_settings
-
-
-def wait_ready(client, timeout=60):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        docs = client.get("/api/documents").json()
-        if docs and all(d["status"] in ("ready", "failed") for d in docs):
-            return docs
-        time.sleep(0.1)
-    raise AssertionError("documents did not finish processing")
+from tests.conftest import make_settings, visitor, wait_ready
 
 
 @pytest.fixture(scope="module")
@@ -24,22 +14,6 @@ def client(tmp_path_factory):
     service = DocuMind(make_settings(tmp_path_factory.mktemp("api")))
     with TestClient(create_app(service)) as c:
         yield c
-
-
-@pytest.fixture(scope="module")
-def public_app(tmp_path_factory):
-    """The hosted setup: samples for everyone, private workspaces, limits."""
-    settings = make_settings(tmp_path_factory.mktemp("public"), seed_samples=True, public_mode=True, max_docs_per_visitor=2, max_upload_mb=1, uploads_per_hour=8, questions_per_minute=6)
-    service = DocuMind(settings)
-    for doc_id in service.missing_samples():
-        service.process(doc_id)
-    app = create_app(service)
-    with TestClient(app):
-        yield app, service
-
-
-def visitor(app, address):
-    return TestClient(app, headers={"x-forwarded-for": address})
 
 
 def test_full_flow(client, samples_dir):
@@ -159,14 +133,16 @@ def test_uploads_expire(public_app):
     doc = next(d for d in wait_ready(ann) if d["filename"] == "old.txt")
     stored = service.file_path(service.store.get_document(doc["id"]))
     assert stored.exists()
-    assert service.purge_expired(now=time.time() + 3600) == 0
-    assert service.purge_expired(now=time.time() + 25 * 3600) >= 1
+    clean_up(service)
+    assert len(ann.get("/api/documents").json()) == 7
+    service.store.db.run("UPDATE documents SET created_at = created_at - 90000 WHERE id=?", (doc["id"],))
+    clean_up(service)
     assert not stored.exists() and len(ann.get("/api/documents").json()) == 6
 
 
 def test_prepared_data_is_copied_on_first_start(public_app, tmp_path):
     _, service = public_app
-    copy = DocuMind(make_settings(tmp_path / "fresh", seed_samples=True, seed_dir=service.settings.data_dir))
+    copy = DocuMind(make_settings(tmp_path / "fresh", seed_samples=True, seed_dir=service.settings.data_dir / "samples"))
     assert copy.missing_samples() == []
     assert "14 characters" in copy.ask("How long must passwords be?")["answer"].replace("**", "")
 
