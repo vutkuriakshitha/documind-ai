@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>DocuMind AI workspace</title>
+  <meta name="description" content="Upload documents, ask questions and check every answer against the page it came from.">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/viewer.css">
+  <link rel="stylesheet" href="/static/css/documents.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+  <a class="skip" href="#question">Skip to the question box</a>
+  <header class="top">
+    <button class="icon-btn only-small" id="open-library" type="button" aria-label="Open documents" aria-expanded="false" aria-controls="library"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#library"/></svg></button>
+    <a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a>
+    <div class="top-actions">
+      <button class="btn btn-quiet btn-sm" id="new-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#new"/></svg><span>New chat</span></button>
+      <button class="btn btn-quiet btn-sm only-medium" id="open-source" type="button" aria-expanded="false" aria-controls="source"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#page"/></svg><span>Source</span></button>
+    </div>
+  </header>
+
+  <main class="panes">
+    <aside class="library" id="library" aria-label="Documents">
+      <div class="library-head">
+        <h1>Documents</h1>
+        <button class="icon-btn only-small" id="close-library" type="button" aria-label="Close documents"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#close"/></svg></button>
+      </div>
+      <button class="drop" id="drop" type="button">
+        <span class="drop-art" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span><b>Upload documents</b><small>Drop files here, or browse</small></span>
+      </button>
+      <input type="file" id="file" multiple hidden>
+      <label class="find"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#search"/></svg><span class="sr-only">Search documents by name</span><input id="find" type="search" placeholder="Search documents" autocomplete="off"></label>
+      <div class="docs" id="docs" aria-live="off"></div>
+      <p class="privacy" id="privacy" hidden><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#lock"/></svg><span></span></p>
+    </aside>
+
+    <section class="chat" aria-label="Conversation">
+      <div class="thread" id="thread">
+        <div class="thread-inner" id="messages"></div>
+      </div>
+      <div class="composer-wrap">
+        <form class="composer" id="composer">
+          <label class="sr-only" for="question">Your question</label>
+          <textarea id="question" rows="1" maxlength="2000" placeholder="Ask about your documents"></textarea>
+          <div class="composer-row">
+            <label class="scope"><span class="sr-only">Search in</span><select id="scope"><option value="">All documents</option></select><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#down"/></svg></label>
+            <button class="btn send" id="send" type="submit" aria-label="Ask"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#send"/></svg></button>
+          </div>
+        </form>
+        <p class="fine"><span>Answers quote your documents. </span>Press a number to check the source.</p>
+      </div>
+    </section>
+
+    <aside class="source" id="source" aria-label="Source viewer">
+      <div class="source-grip" aria-hidden="true"></div>
+      <div class="source-head">
+        <div class="source-title"><h2 id="source-name">Source</h2><p id="source-meta">Nothing open yet</p></div>
+        <div class="source-tools">
+          <button class="icon-btn" id="page-prev" type="button" aria-label="Previous page"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#left"/></svg></button>
+          <button class="icon-btn" id="page-next" type="button" aria-label="Next page"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#right"/></svg></button>
+          <button class="icon-btn" id="zoom-out" type="button" aria-label="Zoom out"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#minus"/></svg></button>
+          <button class="icon-btn" id="zoom-in" type="button" aria-label="Zoom in"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#plus"/></svg></button>
+          <a class="icon-btn" id="download" aria-label="Download the original file" download><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#download"/></svg></a>
+          <button class="icon-btn only-medium" id="close-source" type="button" aria-label="Close source"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#close"/></svg></button>
+        </div>
+      </div>
+      <div id="viewer"></div>
+      <div class="evidence" id="evidence" hidden></div>
+    </aside>
+  </main>
+
+  <div class="scrim" id="scrim"></div>
+  <div class="dropping" id="dropping" aria-hidden="true">
+    <div class="dropping-frame">
+      <div class="dropping-art"><i></i><i></i><i></i><b></b></div>
+      <p>Drop to add to your library</p>
+      <small>PDF, scans, images, Word, PowerPoint, text and CSV</small>
+    </div>
+  </div>
+  <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+  <script type="module" src="/static/js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DocuMind AI: answers from your documents, with the page to prove it</title>
+  <meta name="description" content="Upload reports, scans, slides and spreadsheets, ask in plain language, and get answers that link to the exact passage they came from.">
+  <meta name="theme-color" content="#ffffff">
+  <meta property="og:title" content="DocuMind AI">
+  <meta property="og:description" content="Answers from your documents, with the page to prove it.">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/viewer.css">
+  <link rel="stylesheet" href="/static/css/documents.css">
+  <link rel="stylesheet" href="/static/css/landing.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="nav" id="nav">
+    <div class="wrap nav-row">
+      <a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a>
+      <nav class="nav-links" id="nav-links" aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="#features">Features</a>
+        <a href="#uses">Use cases</a>
+      </nav>
+      <a class="btn nav-cta" href="/app">Try DocuMind</a>
+      <button class="icon-btn nav-menu" id="nav-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#menu"/></svg></button>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <div class="hero-copy">
+        <h1>Answers from your documents, with the page to prove it.</h1>
+        <p class="lede">Upload reports, scans, slides and spreadsheets. Ask in plain language. Every answer links to the exact passage it came from.</p>
+        <div class="hero-actions">
+          <a class="btn btn-lg" href="/app">Try DocuMind <svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#arrow"/></svg></a>
+          <a class="btn btn-lg btn-quiet" href="#how">See how it works</a>
+        </div>
+        <p class="hero-note">No sign-up. Six sample documents are ready to explore.</p>
+      </div>
+      <div class="hero-art">
+        <div class="hero-stage" id="hero" role="img" aria-label="Animation: a scan line passes over three pages of a clinical trial report. A table, a chart and a paragraph lift out and join into one answer that cites all three."></div>
+        <button class="hero-toggle" id="hero-toggle" type="button" aria-label="Pause animation"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#pause"/></svg></button>
+      </div>
+    </section>
+
+    <section class="how wrap" id="how">
+      <div class="head" data-reveal>
+        <h2>From upload to answer in four steps</h2>
+      </div>
+      <div class="journey" id="journey">
+        <svg class="journey-line" aria-hidden="true"><path class="track"/><path class="ink"/><circle class="tip" r="7"/></svg>
+        <ol>
+          <li class="stop">
+            <div class="scene scene-upload" aria-hidden="true">
+              <div class="tray"></div>
+              <span class="glyph" data-kind="pdf"><em>PDF</em></span><span class="glyph" data-kind="pptx"><em>PPTX</em></span><span class="glyph" data-kind="image"><em>PNG</em></span>
+            </div>
+            <i class="node" aria-hidden="true"></i>
+            <div class="stop-text"><h3>Upload</h3><p>Drop in PDFs, scans, photos, Word files, slides, text or CSV.</p></div>
+          </li>
+          <li class="stop">
+            <div class="scene scene-read" aria-hidden="true">
+              <div class="sheetlet"><div class="paper"><img src="/static/img/pages/urban_heat_study-1.webp" alt="" width="778" height="1100" loading="lazy"><i class="box b1"><b>Text</b></i><i class="box b2"><b>Table</b></i></div><i class="sweep"></i></div>
+            </div>
+            <i class="node" aria-hidden="true"></i>
+            <div class="stop-text"><h3>Understand</h3><p>It reads the text, rebuilds tables, measures charts and runs OCR on scans.</p></div>
+          </li>
+          <li class="stop">
+            <div class="scene scene-find" aria-hidden="true">
+              <p class="query">Which district was hottest?</p>
+              <div class="hit-row"><span></span><b></b><i style="--m:.94"></i></div>
+              <div class="hit-row"><span></span><b></b><i style="--m:.61"></i></div>
+              <div class="hit-row"><span></span><b></b><i style="--m:.38"></i></div>
+            </div>
+            <i class="node" aria-hidden="true"></i>
+            <div class="stop-text"><h3>Retrieve</h3><p>Your question is matched on meaning and on exact words, across every file.</p></div>
+          </li>
+          <li class="stop">
+            <div class="scene scene-answer" aria-hidden="true">
+              <p>Harbour was the hottest district, at <strong>33.9 °C</strong>. <span class="cite">1</span></p>
+              <span class="src"><span class="n">1</span><span class="name">urban_heat_study.pdf</span><span class="where">page 1</span></span>
+            </div>
+            <i class="node" aria-hidden="true"></i>
+            <div class="stop-text"><h3>Answer</h3><p>You get a short reply. Press its number and the source opens at the right line.</p></div>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="features wrap" id="features">
+      <div class="head" data-reveal>
+        <h2>Built so you can check the answer</h2>
+        <p>These are the real screens and real answers from the sample library. Press a number and watch where it goes.</p>
+      </div>
+
+      <div class="proof" id="proof" data-reveal>
+        <div class="proof-list" role="group" aria-label="Kinds of evidence"></div>
+        <div class="frame proof-frame">
+          <div class="frame-bar"><span class="frame-name"></span><span class="frame-page"></span></div>
+          <div class="frame-view"></div>
+        </div>
+      </div>
+
+      <div class="grid">
+        <article class="card card-chart" data-reveal>
+          <div class="card-art" aria-hidden="true">
+            <div class="chart-crop"><img src="/static/img/pages/urban_heat_study-2.webp" alt="" loading="lazy"></div>
+            <svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#arrow"/></svg>
+            <table class="mini-table"><tbody>
+              <tr><th>Under 10%</th><td>0 °C</td></tr>
+              <tr><th>10 to 20%</th><td>1.1 °C</td></tr>
+              <tr><th>20 to 30%</th><td>1.9 °C</td></tr>
+              <tr><th>Over 30%</th><td>2.8 °C</td></tr>
+            </tbody></table>
+          </div>
+          <h3>Charts become numbers you can ask about</h3>
+          <p>Labels and values are read straight from the figure, so “which was highest?” has an answer.</p>
+        </article>
+        <article class="card card-live" data-reveal>
+          <div class="card-art" id="live" aria-hidden="true"></div>
+          <h3>See every step while a file is read</h3>
+          <p>Live stages show the page being read, the tables found and the passages indexed.</p>
+        </article>
+        <article class="card card-private" data-reveal>
+          <div class="card-art" aria-hidden="true">
+            <div class="lock"><svg class="icon"><use href="/static/img/icons.svg#lock"/></svg></div>
+            <span class="glyph" data-kind="pdf"><em>PDF</em></span><span class="glyph" data-kind="docx"><em>DOCX</em></span><span class="glyph" data-kind="text"><em>CSV</em></span>
+          </div>
+          <h3>Private to your browser</h3>
+          <p>Nobody else sees what you upload. Files are deleted within 24 hours, or as soon as you press delete.</p>
+        </article>
+        <article class="card card-why" data-reveal>
+          <div class="card-art" aria-hidden="true">
+            <div class="why-row"><b>it_policy.md, Passwords and MFA</b><span>Meaning</span><i style="--m:.51"></i><em>51%</em><span>Keywords</span><i style="--m:1"></i><em>100%</em></div>
+            <p class="refuse">I couldn't find anything about that in your documents.</p>
+          </div>
+          <h3>It shows its reasoning, and says when it doesn't know</h3>
+          <p>Each source lists why it was picked. If your documents don't cover a question, you are told so.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="uses wrap" id="uses">
+      <div class="head" data-reveal>
+        <h2>One workspace for every kind of document</h2>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Use cases" data-reveal>
+        <i class="tab-pill" aria-hidden="true"></i>
+        <button role="tab" id="tab-education" aria-controls="use-panel" data-use="education" type="button">Education</button>
+        <button role="tab" id="tab-healthcare" aria-controls="use-panel" data-use="healthcare" type="button">Healthcare</button>
+        <button role="tab" id="tab-research" aria-controls="use-panel" data-use="research" type="button">Research</button>
+        <button role="tab" id="tab-enterprise" aria-controls="use-panel" data-use="enterprise" type="button">Enterprise</button>
+      </div>
+      <div class="use" id="use-panel" role="tabpanel" data-reveal>
+        <div class="use-copy"></div>
+        <div class="frame use-frame">
+          <div class="use-chat" aria-live="off"></div>
+          <div class="use-source">
+            <div class="frame-bar"><span class="frame-name"></span><span class="frame-page"></span></div>
+            <div class="frame-view"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap">
+      <div class="final" data-reveal>
+        <div class="final-pages" aria-hidden="true">
+          <img src="/static/img/pages/urban_heat_study-1.webp" alt="" loading="lazy"><img src="/static/img/pages/clinical_trial_report-2.webp" alt="" loading="lazy"><img src="/static/img/pages/clinical_trial_report-3.webp" alt="" loading="lazy"><img src="/static/img/pages/clinical_trial_report-1.webp" alt="" loading="lazy">
+        </div>
+        <h2>Bring a document. Leave with the answer.</h2>
+        <p>Open the workspace, add a file and ask your first question. It is free and needs no account.</p>
+        <a class="btn btn-lg" href="/app">Try DocuMind <svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#arrow"/></svg></a>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer wrap">
+    <div class="footer-main">
+      <a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a>
+      <p>Multimodal document intelligence with cited answers.</p>
+    </div>
+    <nav aria-label="Footer">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#uses">Use cases</a>
+      <a href="/app">Open the app</a>
+      <a href="https://github.com/vutkuriakshitha/documind-ai"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#github"/></svg>GitHub</a>
+    </nav>
+    <p class="footer-note">The sample documents, people and companies on this site are fictional.</p>
+  </footer>
+  <script type="module" src="/static/js/landing.js"></script>
+</body>
+</html>
