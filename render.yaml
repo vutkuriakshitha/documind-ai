@@ -1,0 +1,14 @@
+# Free hosting on Render: one small web service, no database and no disk.
+services:
+  - type: web
+    name: documind-ai
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: DOCUMIND_PUBLIC_MODE
+        value: "true"
+      - key: DOCUMIND_MAX_UPLOAD_MB
+        value: "15"
+      - key: DOCUMIND_MAX_PAGES
+        value: "40"
