@@ -154,33 +154,31 @@ class PostgresSearch:
     of a few thousand passages at most. At that size an exact comparison is fast and misses nothing,
     which an approximate index such as HNSW can't promise."""
 
+    # A passage's words are stored as {"word": how often}. Adding '{}' unpacks them once instead of once for each word of the question.
+    _SCOPE = "SELECT id, embedding, length, words || '{}' AS words FROM chunks WHERE doc_id = ANY(?) OFFSET 0"
+
     def __init__(self, db: Database):
         self.db = db
 
     def corpus(self, docs: list[dict], terms: list[str]) -> Corpus:
         if not docs:
             return Corpus()
-        counts = "".join(f", COUNT(*) FILTER (WHERE words @> ARRAY[?]) AS t{i}" for i in range(len(terms)))
-        row = self.db.one(f"SELECT COUNT(*) AS n, COALESCE(SUM(length), 0) AS length{counts} FROM chunks WHERE doc_id = ANY(?)",
+        counts = "".join(f", COUNT(words -> CAST(? AS text)) AS t{i}" for i in range(len(terms)))
+        row = self.db.one(f"SELECT COUNT(*) AS n, COALESCE(SUM(length), 0) AS length{counts} FROM ({self._SCOPE}) s",
                           (*terms, [d["id"] for d in docs]))
         return Corpus(int(row["n"]), int(row["length"]), Counter({t: row[f"t{i}"] for i, t in enumerate(terms) if row[f"t{i}"]}))
 
     def candidates(self, docs: list[dict], query: np.ndarray, terms: list[str], corpus: Corpus, limit: int) -> list[Hit]:
         if not docs:
             return []
-        # BM25, with the word statistics that `corpus` gathered. `q` lists the question's words and how rare each is.
+        # BM25, with the word statistics that `corpus` gathered: rarity * n * (K1 + 1) / (n + K1 * (1 - B + B * length / average))
+        n = "CAST(words -> CAST(? AS text) AS int)"
+        bm25 = " + ".join([f"COALESCE(CAST(? AS float8) * {n} / ({n} + CAST(? AS float8) + CAST(? AS float8) * length), 0)"] * len(terms)) or "0"
+        values = [v for t in terms for v in (corpus.rarity(t) * (K1 + 1), t, t, K1 * (1 - B), K1 * B / corpus.average_length)]
         rows = self.db.all(
             f"""
-            WITH scope AS (
-                SELECT id, embedding, 1 - (embedding <=> CAST(? AS vector)) AS dense, words, length FROM chunks WHERE doc_id = ANY(?)
-            ), scored AS (
-                SELECT s.id, s.dense, COALESCE((
-                    SELECT SUM(q.rarity * f.n * (CAST(? AS float8) + 1) / (f.n + CAST(? AS float8) * (1 - CAST(? AS float8) + CAST(? AS float8) * s.length / CAST(? AS float8))))
-                    FROM unnest(CAST(? AS text[]), CAST(? AS float8[])) AS q(word, rarity)
-                    CROSS JOIN LATERAL (SELECT cardinality(array_positions(s.words, q.word)) AS n) f
-                    WHERE f.n > 0
-                ), 0) AS bm25
-                FROM scope s
+            WITH scored AS (
+                SELECT id, 1 - (embedding <=> CAST(? AS vector)) AS dense, {bm25} AS bm25 FROM ({self._SCOPE}) s
             ), ranked AS (
                 SELECT *, ROW_NUMBER() OVER (ORDER BY dense DESC) AS dense_rank, ROW_NUMBER() OVER (ORDER BY bm25 DESC) AS word_rank FROM scored
             )
@@ -188,7 +186,7 @@ class PostgresSearch:
             FROM ranked r JOIN chunks c ON c.id = r.id
             WHERE r.dense_rank <= ? OR (r.word_rank <= ? AND r.bm25 > 0)
             """,
-            (vector_text(query), [d["id"] for d in docs], K1, K1, B, B, corpus.average_length, terms, [corpus.rarity(t) for t in terms], limit, limit))
+            (vector_text(query), *values, [d["id"] for d in docs], limit, limit))
         return [Hit(Store._chunk(r), _read_vector(r["vector"]), float(r["dense"]), float(r["bm25"])) for r in rows]
 
     def central(self, doc: dict, limit: int) -> list[Hit]:

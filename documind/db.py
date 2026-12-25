@@ -161,7 +161,7 @@ class Postgres(Database):
         with self._pool.connection() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (self.SCHEMA_LOCK,))
             conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
-            conn.execute(_with_types(schema, blob="BYTEA", real="DOUBLE PRECISION", vector=f"vector({VECTOR_SIZE})", words="TEXT[]"))
+            conn.execute(_with_types(schema, blob="BYTEA", real="DOUBLE PRECISION", vector=f"vector({VECTOR_SIZE})", words="JSONB"))
 
     def columns(self, table: str) -> set[str]:
         rows = self.all("SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = ?", (table,))

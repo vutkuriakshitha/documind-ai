@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -251,7 +252,7 @@ class Store:
         words = tokenize(f"{text} {section or ''}")
         postgres = self.db.kind == "postgres"  # searches inside the database, so it needs the words and a vector
         return (r["id"], doc_id, idx, r["type"], text, r.get("page"), section, json.dumps(r.get("metadata") or {}).replace("\\u0000", ""), r.get("figure_path"),
-                words if postgres else None, len(words), vector_text(embedding) if postgres else embedding.astype(np.float32).tobytes())
+                json.dumps(Counter(words)) if postgres else None, len(words), vector_text(embedding) if postgres else embedding.astype(np.float32).tobytes())
 
     @staticmethod
     def _chunk(row: dict) -> ChunkRecord:

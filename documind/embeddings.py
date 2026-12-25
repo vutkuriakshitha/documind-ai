@@ -13,7 +13,6 @@ from pathlib import Path
 import numpy as np
 
 MAX_TOKENS = 256
-BATCH_SIZE = 8
 RECENT = 3000  # short texts whose vectors are kept, about 6 MB
 
 
@@ -34,41 +33,35 @@ class Embedder:
         self._session = ort.InferenceSession(str(model_dir / "model.onnx"), options, providers=["CPUExecutionProvider"])
         self._tokenizer = Tokenizer.from_file(str(model_dir / "tokenizer.json"))
         self._tokenizer.enable_truncation(MAX_TOKENS)
-        self._tokenizer.enable_padding()
+        self._tokenizer.no_padding()  # the model file asks for 128 tokens each time, which triples the work for a sentence
         self._lock = threading.Lock()
         self._recent: dict[str, np.ndarray] = {}  # sentences are often compared again: in follow-ups, tools and citations
 
     def embed(self, texts: list[str]) -> np.ndarray:
         """Unit-length vectors, one row per text."""
         out = np.zeros((len(texts), self.dimensions), dtype=np.float32)
-        new = []
         for i, text in enumerate(texts):
             known = self._recent.get(text)
             if known is None:
-                new.append(i)
-            else:
-                out[i] = known
-        # Similar lengths are batched together to avoid padding short texts.
-        new.sort(key=lambda i: len(texts[i]))
-        for start in range(0, len(new), BATCH_SIZE):
-            batch = new[start : start + BATCH_SIZE]
-            out[batch] = self._run([texts[i] for i in batch])
-        if len(self._recent) > RECENT:
-            self._recent = {}
-        for i in new:
-            if len(texts[i]) < 400:
-                self._recent[texts[i]] = out[i].copy()
+                known = self._run(text)
+                if len(text) < 400:
+                    if len(self._recent) > RECENT:
+                        self._recent = {}
+                    self._recent[text] = known
+            out[i] = known
         return out
 
-    def _run(self, texts: list[str]) -> np.ndarray:
+    def _run(self, text: str) -> np.ndarray:
+        """One text at a time. The 8-bit model scales its numbers for each batch, so in a batch the vector of a
+        text would depend on its neighbours. On a CPU this is also faster, because nothing is padded, and a
+        question can go in between the passages of a long document."""
         with self._lock:
-            encoded = self._tokenizer.encode_batch(texts)
-            ids = np.array([e.ids for e in encoded], dtype=np.int64)
-            mask = np.array([e.attention_mask for e in encoded], dtype=np.int64)
-            hidden = self._session.run(None, {"input_ids": ids, "attention_mask": mask, "token_type_ids": np.zeros_like(ids)})[0]
-        weights = mask[..., None].astype(np.float32)
-        pooled = (hidden * weights).sum(axis=1) / np.maximum(weights.sum(axis=1), 1e-9)
-        return pooled / np.maximum(np.linalg.norm(pooled, axis=1, keepdims=True), 1e-9)
+            encoded = self._tokenizer.encode(text)
+            ids, mask = np.array([encoded.ids], dtype=np.int64), np.array([encoded.attention_mask], dtype=np.int64)
+            hidden = self._session.run(None, {"input_ids": ids, "attention_mask": mask, "token_type_ids": np.zeros_like(ids)})[0][0]
+        weights = mask[0][:, None].astype(np.float32)
+        pooled = (hidden * weights).sum(axis=0) / max(float(weights.sum()), 1e-9)
+        return pooled / max(float(np.linalg.norm(pooled)), 1e-9)
 
 
 @lru_cache(maxsize=2)
