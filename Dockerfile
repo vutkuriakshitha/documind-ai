@@ -22,6 +22,6 @@ RUN DOCUMIND_DATA_DIR=/app/seed python -m documind.cli prepare \
  && mkdir /data && chown -R documind /data
 
 USER documind
-ENV DOCUMIND_DATA_DIR=/data DOCUMIND_SEED_DIR=/app/seed HOST=0.0.0.0 PORT=8000
+ENV DOCUMIND_DATA_DIR=/data DOCUMIND_SEED_DIR=/app/seed/samples HOST=0.0.0.0 PORT=8000
 EXPOSE 8000
 CMD ["python", "-m", "documind"]

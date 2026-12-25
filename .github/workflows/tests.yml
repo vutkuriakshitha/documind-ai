@@ -10,7 +10,22 @@ permissions:
 
 jobs:
   pytest:
+    name: pytest on ${{ matrix.database }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [SQLite, PostgreSQL]
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: documind
+          POSTGRES_PASSWORD: documind
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U documind" --health-interval 3s --health-retries 20
+    env:
+      DOCUMIND_TEST_DATABASE_URL: ${{ matrix.database == 'PostgreSQL' && 'postgresql://documind:documind@localhost/documind' || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,5 +34,5 @@ jobs:
           cache: pip
           cache-dependency-path: requirements*.txt
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr
-      - run: pip install -r requirements-core.txt pytest httpx
+      - run: pip install -r requirements-core.txt pytest
       - run: python -m pytest -v

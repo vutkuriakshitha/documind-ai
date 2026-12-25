@@ -6,6 +6,7 @@ seed
 docs
 tests
 scripts
+deploy
 .env
 .pytest_cache
 **/__pycache__

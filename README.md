@@ -10,81 +10,85 @@
 
 ## What it does
 
-- **Reads documents the way people do.** PDF, scanned PDF, images, Word, PowerPoint, text, Markdown and CSV. It rebuilds tables, measures the values in charts, follows two-column layouts and runs OCR on scans.
+- **Reads documents the way people do.** PDF, scanned PDF, images, Word, PowerPoint, text, Markdown and CSV. It rebuilds tables, reads the values in bar charts, follows two-column layouts and runs OCR on scans.
 - **Answers with evidence.** Every statement carries a numbered citation. Press it and the source slides open at the right page while a highlight sweeps across the passage.
 - **Explains itself.** Each source shows how closely it matched on meaning and on keywords. When the documents don't cover a question, it says so instead of guessing.
-- **Costs nothing to run.** The embedding model (23 MB) ships in this repository and answers are assembled from exact passages, so no API key, GPU or paid service is needed. It fits in 512 MB of memory.
-- **Keeps visitors apart.** In public mode every browser gets its own private workspace, uploads are deleted after 24 hours, and rate limits apply.
+- **Runs seven document tools.** Brief, compare, extract to table, timeline, quiz, flashcards and privacy check. Every line in their results has a source too.
+- **Works as a public website.** Start as a guest, sign up to keep your files and chats, sort documents into collections, share a chat with a link, and use an API key from your own programs.
+- **Costs nothing to run.** The embedding model (23 MB) ships in this repository and answers are assembled from exact passages, so no API key, GPU or paid service is needed. A server uses about 230 MB of memory under load.
 
-| The workspace | Use cases, with real answers |
+| Ask and check the source | Seven tools, such as a timeline |
 | --- | --- |
-| ![Document library on the left, chat in the middle, source viewer with a highlighted passage on the right](docs/app.png) | ![Tabs for education, healthcare, research and enterprise](docs/landing-use-cases.png) |
+| ![Document library on the left, chat in the middle, source viewer with a highlighted passage on the right](docs/app.png) | ![A timeline built from several documents, with a source for every date](docs/tools.png) |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Browser
-        L[Landing page]
-        W[Workspace<br/>library, chat, source viewer]
+    B[Browser<br/>landing page, app, account pages]
+    K[Your program<br/>with an API key]
+    N[Load balancer]
+
+    subgraph Web[Web servers, any number of them]
+        A[FastAPI<br/>accounts, limits, streaming]
+        R[Hybrid search<br/>meaning + keywords, rank fusion]
+        G[Answers and tools<br/>exact passages with citations]
+        J[Background worker<br/>parse, OCR, tables, charts, embed]
     end
 
-    subgraph Server[FastAPI server]
-        API[REST and server-sent events<br/>private workspaces, rate limits]
-
-        subgraph Ingest[1. Understand]
-            P[Parsers<br/>PDF, DOCX, PPTX, text, CSV]
-            O[OCR<br/>scans and photos]
-            T[Tables and chart values]
-            C[Chunker<br/>sentence and row aware]
-        end
-
-        subgraph Retrieve[2. Retrieve]
-            D[Dense search<br/>MiniLM, 8-bit ONNX]
-            B[Keyword search<br/>BM25]
-            F[Rank fusion, relevance gate,<br/>diversity]
-        end
-
-        subgraph Answer[3. Answer]
-            G[Answer builder<br/>exact passages with citations]
-            X[Locator<br/>finds the words on the page]
-        end
-
-        S[(SQLite and files<br/>chunks, vectors, layouts, page images)]
+    subgraph PG[PostgreSQL with pgvector]
+        U[(Accounts, sessions, chats)]
+        Q[(Document queue)]
+        V[(Passages, words, vectors)]
+        F[(Files and page images)]
     end
 
-    W -- upload --> API
-    API --> P --> C
-    P --> O --> C
-    P --> T --> C
-    C --> S
-    W -- question --> API
-    API --> D & B
-    S --> D & B
-    D & B --> F --> G
-    G -- streamed answer --> W
-    W -- press a citation --> X
-    X -- page and highlight --> W
+    B --> N
+    K --> N
+    N --> A
+    A -- question --> R --> G -- streamed answer --> A
+    A -- upload --> Q
+    Q --> J --> V
+    J --> F
+    R <--> V
+    A <--> U
 ```
 
 **From a question to a highlight**
 
-1. The question is embedded and compared with every passage the visitor can see. BM25 scores the same passages on exact words.
+1. The question becomes a vector (384 numbers that stand for its meaning). PostgreSQL compares it with every passage in the visitor's own library, and scores the same passages on exact words with BM25.
 2. Reciprocal rank fusion merges both lists. A relevance gate drops weak matches, so unrelated questions return nothing. Maximal marginal relevance removes near-duplicates.
 3. The answer builder ranks sentences, table rows and chart points inside the best passages, quotes the strongest one first and cites it.
 4. When a citation is pressed, the locator finds the claim on the page: line boxes for text, the row for a table, the bar for a chart, OCR word boxes for a scan.
 
-An optional language model can write the answers instead of quoting (set `ANTHROPIC_API_KEY`). It uses a paid API, so it is off by default and the hosted site does not use it.
+[docs/architecture.md](docs/architecture.md) explains each choice, what it costs and what I would change at a larger size.
+
+## Does it scale?
+
+The web servers keep nothing that another server would need, so capacity grows by adding servers. Measured with [scripts/load_test.py](scripts/load_test.py) on one 4-core machine that also ran PostgreSQL, nginx and the simulated visitors:
+
+| 40 people asking at the same time, no repeated questions | 1 server | 3 servers |
+| --- | --- | --- |
+| Answers per second | 152 | 469 |
+| Median time to a full answer | 258 ms | 81 ms |
+| 95% of answers arrive within | 290 ms | 124 ms |
+| Failed requests | 0 | 0 |
+
+- One of the three servers was killed in the middle of a run: no visitor got an error.
+- A search in a library of 500 passages takes 8 ms, whether the database holds 500 or 50,000 passages in total. In a library of 7,000 passages, about what a full account holds, it takes 54 ms.
+
+These numbers are for quoted answers. The free live site has a tenth of a CPU core, so it is much slower than this.
 
 ## Run it
 
-**With Docker**
+**The complete site with Docker:** PostgreSQL, two web servers and nginx in front of them.
 
 ```bash
 docker compose up --build
+docker compose up --build --scale web=4   # more servers
 ```
 
-**With Python 3.10 or newer**
+**On your own computer with Python 3.10 or newer:** no database to install, everything is kept in a local folder.
 
 ```bash
 python -m venv .venv
@@ -93,7 +97,7 @@ pip install -r requirements.txt
 python -m documind
 ```
 
-Open <http://localhost:8000>. Six sample documents are indexed on first start. If [Tesseract](https://tesseract-ocr.github.io/) is installed it is used for OCR, otherwise RapidOCR takes over.
+Open <http://localhost:8000>. Six sample documents are ready from the start. If [Tesseract](https://tesseract-ocr.github.io/) is installed it is used for OCR, otherwise RapidOCR takes over.
 
 **Command line**
 
@@ -102,50 +106,74 @@ python -m documind.cli ingest report.pdf slides.pptx
 python -m documind.cli ask "What were the main risks?"
 ```
 
-Every setting is optional and listed in [.env.example](.env.example). The interactive API reference is at `/docs`.
+**API**
+
+```bash
+curl https://documind-ai-6uhz.onrender.com/api/ask \
+  -H "Authorization: Bearer YOUR_API_KEY" -H "Content-Type: application/json" \
+  -d '{"question": "How much did Glucora 20 mg reduce HbA1c?"}'
+```
+
+The [API guide](https://documind-ai-6uhz.onrender.com/developers) has examples in curl, Python and JavaScript, and `/docs` lists every endpoint. Every setting is optional and explained in [.env.example](.env.example).
 
 ## Host it for free
 
-[render.yaml](render.yaml) describes the service for [Render](https://render.com): one Docker web service on the free plan. The sample library is indexed while the image is built, so a new container answers straight away. Free services sleep after 15 minutes without visitors, and the first visit after that takes about a minute. Free services have no permanent disk either, so uploads are cleared when the service restarts.
+[render.yaml](render.yaml) describes the web service for [Render](https://render.com). The database can be any PostgreSQL with the pgvector extension: set `DOCUMIND_DATABASE_URL` and the tables are created on first start. The live site uses the free plan of [Neon](https://neon.com), which is hosted PostgreSQL. Free web services sleep after 15 minutes without visitors, but accounts, files and chats stay in the database.
+
+Answers quote the documents word for word. To have a language model write them instead, still with citations, set `LLM_API_KEY` for any service that speaks the OpenAI format. If the model is busy, the quoted answer is used.
+
+## Security and privacy
+
+- Passwords are stored as scrypt hashes. Session tokens, API keys and recovery codes are stored only as SHA-256 hashes.
+- Every query is limited to the visitor's own workspace, and tests check that nobody can reach another person's documents, pages or chats.
+- Guest files are deleted after 24 hours. Deleting an account deletes its files, chats, links and keys at once.
+- Rate limits cover sign-in attempts, uploads and questions. The pages load nothing from other sites.
 
 ## Tests
 
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest
+DOCUMIND_TEST_DATABASE_URL=postgresql://user:password@localhost/test python -m pytest   # the same tests on PostgreSQL
 ```
 
-Latest run: **99 passed, 0 failed** (Python 3.12, about 10 seconds). The same suite runs on GitHub for every push.
+Latest run: **221 passed on PostgreSQL, 219 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
 
-| File | Covers | Result |
+| File | Covers | Tests |
 | --- | --- | --- |
-| `test_answers.py` | End to end answers: right fact, right file, right highlight, honest refusals, follow-ups | 26 passed |
-| `test_viewer.py` | Evidence location for text, tables, charts, scans, Word and slides | 6 passed |
-| `test_api.py` | Upload to answer flow, private workspaces, limits, expiry, security headers | 9 passed |
-| `test_ingestion.py` | Parsing of every file type, OCR, tables, charts | 6 passed |
-| `test_retrieval.py` | Search quality, filters, diversity | 10 passed |
-| `test_generation.py` | Citations, follow-up queries, optional language model and its fallback | 7 passed |
-| `test_chunking.py` | Sentence, table and overlap handling | 5 passed |
-| `test_frontend.py` | No missing or external assets, landing page demos match live answers | 30 passed |
+| `test_answers.py` | End to end answers: right fact, right file, right highlight, honest refusals, follow-ups | 26 |
+| `test_accounts.py` | Sign-up, log-in, recovery, sessions, API keys, separate workspaces, deletion | 19 |
+| `test_tools.py` | All seven document tools and their sources | 14 |
+| `test_retrieval.py` | Search quality, filters, diversity, same scores in PostgreSQL and in memory | 12 |
+| `test_api.py` | Upload to answer flow, limits, expiry, security headers | 9 |
+| `test_generation.py`, `test_llm.py` | Citations, follow-up queries, optional language models and the fallback | 12 |
+| `test_viewer.py`, `test_ingestion.py` | Every file type, OCR, tables, charts, and where the evidence is on the page | 12 |
+| `test_chats.py`, `test_queue.py`, `test_chunking.py` | Saved and shared chats, two servers sharing one queue, passages | 15 |
+| `test_frontend.py` | Links, icons, no outside assets, landing page demos match live answers | 102 |
 
 ## Project layout
 
 ```
 documind/            Python package
+  api/               HTTP API, pages, sign-in, rate limits, streaming
   ingestion/         parsers, OCR, tables, chart values
-  chunking.py        sentence and row aware chunks
+  chunking.py        sentence and row aware passages
   embeddings.py      bundled MiniLM model on ONNX Runtime
-  retrieval.py       hybrid search
+  retrieval.py       hybrid search, in PostgreSQL or in memory
   generation.py      cited answers
+  tools.py           brief, compare, extract, timeline, quiz, flashcards, privacy check
   viewer.py          page images and evidence locations
-  pipeline.py        the service that ties it together
-  api.py             HTTP API, workspaces, limits
-frontend/            landing page and workspace, no build step
+  accounts.py        accounts, sessions, API keys
+  chats.py           saved and shared chats
+  jobs.py            background worker
+  db.py              one interface for PostgreSQL and SQLite
+frontend/            pages, styles and scripts, no build step
+deploy/              nginx configuration for the Docker setup
 samples/             fictional documents used by the demos and tests
-scripts/             make_samples.py, record_demo.py
+scripts/             load_test.py, record_demo.py, make_samples.py
 tests/
 ```
 
 ## Credits
 
-[Manrope](https://github.com/sharanda/manrope) (SIL Open Font License), [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (Apache 2.0), [PyMuPDF](https://pymupdf.readthedocs.io/) (AGPL), [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apache 2.0), [ONNX Runtime](https://onnxruntime.ai/) (MIT). The people, companies and results in the sample documents are fictional.
+[Manrope](https://github.com/sharanda/manrope) (SIL Open Font License), [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) (Apache 2.0), [PyMuPDF](https://pymupdf.readthedocs.io/) (AGPL), [Tesseract](https://github.com/tesseract-ocr/tesseract) (Apache 2.0), [ONNX Runtime](https://onnxruntime.ai/) (MIT), [pgvector](https://github.com/pgvector/pgvector) (PostgreSQL License). The people, companies and results in the sample documents are fictional.
