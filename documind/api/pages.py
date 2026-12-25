@@ -28,7 +28,10 @@ def _build(name: str) -> str:
 
 
 def _site_address(request: Request) -> str:
-    return f"{'https' if request.state.secure else 'http'}://{request.headers.get('host', 'localhost')}"
+    host = request.headers.get("host", "")
+    if not re.fullmatch(r"[A-Za-z0-9.:\[\]-]+", host):  # it ends up in the page, so nothing but an address may pass
+        host = "localhost"
+    return f"{'https' if request.state.secure else 'http'}://{host}"
 
 
 def add_pages(app: FastAPI) -> None:

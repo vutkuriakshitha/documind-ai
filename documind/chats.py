@@ -116,13 +116,13 @@ class Chats:
             t.run("UPDATE shares SET workspace=? WHERE workspace=?", (target, source))
 
     # ------------------------------------------------------------------ public links
-    def share(self, workspace: str, chat_id: str, author: str) -> str | None:
+    def share(self, workspace: str, chat_id: str) -> str | None:
         """Make a public link, or update the existing one. The link shows a copy made now, so later
         messages stay private until the person shares again."""
         chat = self.get(workspace, chat_id)
         if chat is None:
             return None
-        content = {"title": chat["title"], "author": author, "messages": [{"question": m["question"], "reply": _public_reply(m["reply"])} for m in chat["messages"]]}
+        content = {"title": chat["title"], "messages": [{"question": m["question"], "reply": _public_reply(m["reply"])} for m in chat["messages"]]}
         token = chat["share"] or secrets.token_urlsafe(12)
         self.db.run("INSERT INTO shares(token, chat_id, workspace, content, created_at) VALUES(?,?,?,?,?)"
                     " ON CONFLICT(chat_id) DO UPDATE SET content=excluded.content, created_at=excluded.created_at",

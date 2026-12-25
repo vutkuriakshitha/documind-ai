@@ -385,16 +385,15 @@ class Generator:
 
     def overview_answer(self, sources: list[dict]) -> tuple[str, float]:
         """One representative sentence per source, in document order."""
-        lines, seen = [], []
+        lines, seen, passages = [], [], []
         files = {s["filename"] for s in sources}
         for s in sources:
             every = self.candidates([s])
             options = [c for c in every if len(c.text.split()) >= 7 and c.text.endswith(".") and not SKIP_IN_SUMMARY.search(c.text)] or every
-            if not options:
-                continue
-            vectors = self.embedder.embed([c.match_text for c in options])
-            centre = vectors.mean(axis=0)
-            for i in np.argsort(-(vectors @ centre)):
+            if options:
+                passages.append((s["filename"], (s, options), self.embedder.embed([c.match_text for c in options])))
+        for (s, options), order in by_centrality(passages):
+            for i in order:
                 text = row_sentence(options[i], "") if options[i].rows else options[i].text
                 if not any(similar(text, x) for x in seen):
                     seen.append(text)
@@ -408,6 +407,16 @@ class Generator:
 
 
 NOTHING_FOUND = ("I couldn't find anything about that in your documents. Try different wording, or upload a document that covers it.")
+
+
+def by_centrality(passages: list[tuple]) -> list[tuple]:
+    """For each (document, passage, sentence vectors): the passage, and its sentences from the most typical of the
+    document to the least. Rounding settles near ties by position, so the same document always gets the same summary."""
+    middles: dict = {}
+    for document, _, vectors in passages:
+        middles.setdefault(document, []).append(vectors.mean(axis=0))
+    return [(passage, np.argsort(-np.round(vectors @ np.mean(middles[document], axis=0), 3), kind="stable").tolist())
+            for document, passage, vectors in passages]
 
 
 def confidence_label(value: float) -> str:

@@ -1,7 +1,9 @@
 import json
 
+import numpy as np
 import pytest
 
+from documind.generation import by_centrality
 from documind.tools import ToolError, Tools, find_dates, result_markdown
 
 
@@ -18,6 +20,17 @@ def run(tools, tool, *names, **options):
         assert source["filename"] in names and source["text"]
     assert result_markdown(result)
     return result
+
+
+def test_near_ties_do_not_depend_on_rounding():
+    """Two sentences are equally far from their own middle, so tiny differences in the arithmetic must not pick the winner."""
+    pair = np.eye(3, dtype=np.float32)[:2]
+    for noise in (1e-6, -1e-6):
+        assert by_centrality([("a", "passage", pair + np.array([[noise], [0]], dtype=np.float32))]) == [("passage", [0, 1])]
+
+
+def test_a_short_slide_deck_gets_several_points(tools):
+    assert len(run(tools, "brief", "quarterly_review.pptx")["points"]) >= 3
 
 
 def test_brief(tools):

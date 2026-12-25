@@ -177,9 +177,10 @@ def export_chat(ctx: Ctx, chat_id: str):
 
 @router.post("/chats/{chat_id}/share", summary="Create or update a public link", tags=["Chats"])
 def share_chat(ctx: Ctx, chat_id: str):
-    author = ctx.account()["name"] if ctx.settings.public_mode else ""
+    if ctx.settings.public_mode:
+        ctx.account()  # a link needs an owner who can turn it off again
     ctx.limit("share", 30, 3600)
-    return {"token": _found(ctx.site.chats.share(ctx.workspace, chat_id, author))}
+    return {"token": _found(ctx.site.chats.share(ctx.workspace, chat_id))}
 
 
 @router.delete("/chats/{chat_id}/share", summary="Remove the public link", tags=["Chats"])

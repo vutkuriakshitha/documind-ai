@@ -52,7 +52,8 @@ def test_sharing(public_app):
 
     reader = visitor(app, "10.2.2.3")
     shared = reader.get(f"/api/shared/{token}").json()
-    assert shared["author"] == "Shay Rao" and len(shared["messages"]) == 1  # what came later stays private
+    assert len(shared["messages"]) == 1  # what came later stays private
+    assert "Shay" not in str(shared) and "share@example.com" not in str(shared)
     reply = shared["messages"][0]["reply"]
     assert "1.6" in reply["answer"] and {s["n"] for s in reply["sources"]} == set(reply["citations"]) and "share@example.com" not in str(shared)
     page = reader.get(f"/s/{token}")

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from .chunking import split_sentences
-from .generation import (DATE_RE, NAME_RE, VALUE_RE, YEAR_RE, Candidate, best_column, clean_heading, number_in, row_sentence, similar)
+from .generation import (DATE_RE, NAME_RE, VALUE_RE, YEAR_RE, Candidate, best_column, by_centrality, clean_heading, number_in, row_sentence, similar)
 from .ingestion.base import markdown_rows
 from .pipeline import DocuMind
 from .retrieval import RetrievedChunk
@@ -119,6 +119,7 @@ class Tools:
 
     def _topics(self, chunks: list[ChunkRecord], limit: int = 8) -> list[str]:
         """Phrases that describe the documents best: frequent ones whose meaning is close to the whole."""
+        end = "."
         counts: dict[str, int] = {}
         shown: dict[str, str] = {}
         for c in chunks:
@@ -126,10 +127,12 @@ class Tools:
                 continue
             for part in re.split(r"[.,;:()\[\]\n!?\"|]+", c.text):
                 run: list[str] = []
-                for word in [*part.split(), "the"]:
-                    if re.fullmatch(r"[A-Za-z][A-Za-z0-9'-]+", word) and word.lower() not in STOPWORDS and word.lower() not in _DULL:
+                for word in [*part.split(), end]:
+                    if re.fullmatch(r"[A-Za-z][A-Za-z0-9'-]+", word) and word.lower() not in STOPWORDS and word.lower() not in _DULL and not re.search(r"[a-z]{2}ly$", word):
                         run.append(word)
                         continue
+                    if run and (re.search(r"[a-z]{2}ed$", run[-1]) or (run[-1].endswith("s") and re.fullmatch(r"an?|the|more|less|its|their|his|her|all|every|\d.*", word, re.I) and word != end)):
+                        run.pop()  # "hypoglycaemia occurred" and "diabetes affects more" end in a verb
                     if 2 <= len(run) <= 3:
                         phrase = " ".join(run)
                         key = " ".join(tokenize(phrase))
@@ -160,22 +163,24 @@ class Tools:
         found = self.service.index.representative(docs, 6 if len(docs) == 1 else 1)
         if len(docs) == 1:
             found.sort(key=lambda r: r.chunk.idx)
-        most = max(1, min(3, 6 // max(len(found), 1))) if len(docs) == 1 else 1
+        sentences = []
         for r in found:
             options_ = [c for c in self._candidates(r.chunk) if len(c.text.split()) >= 5 and not _VAGUE.search(c.text) and not c.rows]
             # Slides have lines rather than sentences.
-            options_ = [c for c in options_ if c.text.endswith(".") and len(c.text.split()) >= 7] if docs[0]["file_type"] != "pptx" and any(c.text.endswith(".") for c in options_) else options_
-            if not options_:
-                continue
-            vectors = self.embed([c.match_text for c in options_])
+            if docs[0]["file_type"] != "pptx" and any(c.text.endswith(".") for c in options_):
+                options_ = [c for c in options_ if c.text.endswith(".") and len(c.text.split()) >= 7]
+            if options_:
+                sentences.append((r.chunk.doc_id, (r.chunk, [c.text for c in options_]), self.embed([c.match_text for c in options_])))
+        most = max(1, min(4, 6 // max(len(sentences), 1))) if len(docs) == 1 else 1
+        for (chunk, texts), order in by_centrality(sentences):
             taken = 0
-            for i in np.argsort(-(vectors @ vectors.mean(axis=0))):
-                text = options_[int(i)].text
+            for i in order:
+                text = texts[i]
                 if not any(similar(text, x) for x in seen):
                     seen.append(text)
                     taken += 1
-                    points.append({"text": text, "n": sources.cite(r.chunk), "claim": text,
-                                   "lead": clean_heading(r.chunk.section or "") if len(docs) == 1 else sources.names[r.chunk.doc_id]})
+                    points.append({"text": text, "n": sources.cite(chunk), "claim": text,
+                                   "lead": clean_heading(chunk.section or "") if len(docs) == 1 else sources.names[chunk.doc_id]})
                 if taken == most:
                     break
         yield {"type": "status", "text": "Picking out the numbers"}
@@ -451,9 +456,9 @@ TOOLS = {  # name, fewest and most documents
     "privacy": ("Privacy check", 1, 12),
 }
 _VAGUE = re.compile(r"^(table|figure|fig\.|appendix|prepared by|written by|it|this|these|those|they|he|she|both|also|such|that)\b|\?$", re.I)
-_DULL = set("also many much more most other such very well may one two three first second new used using use per via within between across during each every all any both "
+_DULL = set("because whether also many much more most other such very well may one two three first second new used using use per via within between across during each every all any both "
             "however therefore see table figure page section came fell grew rose made took launched improved increased decreased reduced showed shows show found reported "
-            "measured based including include includes run runs ran".split())
+            "measured based including include includes run runs ran must should can through outside inside even assessed evaluate evaluates evaluated".split())
 
 
 def _clean_list(value, limit: int) -> list[str]:
