@@ -1,0 +1,16 @@
+# Everything DocuMind needs when the Tesseract OCR program is installed.
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+pydantic>=2.7
+pydantic-settings>=2.3
+pymupdf>=1.24,<2
+python-docx>=1.1
+python-pptx>=1.0
+pillow>=10.3
+numpy>=1.26
+rank-bm25>=0.2.2
+onnxruntime>=1.18
+tokenizers>=0.20,<1
+# Only used when an API key is set, for generated answers and figure descriptions.
+anthropic>=2.0
