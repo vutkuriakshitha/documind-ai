@@ -86,3 +86,10 @@ def test_questions_are_suggested_for_uploads(tmp_path):
     assert questions[:3] == ["Summarise the key points", "What is the HbA1c change for Glucora 20 mg?", "What does it say about background?"]
     assert "-1.6" in dm.ask(questions[1])["answer"].split("\n\n")[0]
     assert "709000" in dm.ask("What is the population for Oslo?")["answer"].replace("**", "")
+
+
+def test_suggested_questions_drop_appendix_labels(tmp_path):
+    dm = DocuMind(make_settings(tmp_path))
+    (tmp_path / "notes.md").write_text("# Survey\n\nForty wells were tested.\n\n## Appendix B: Inspection dates\n\nThe Orchard Lane well was closed on 14 May.\n")
+    doc = dm.ingest_path(tmp_path / "notes.md")
+    assert "What does it say about inspection dates?" in [s["question"] for s in dm.suggestions([doc["id"]])]

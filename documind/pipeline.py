@@ -362,7 +362,7 @@ class DocuMind:
         title = set(tokenize(doc["title"] or ""))
         sections = []
         for c in chunks:
-            name = re.sub(r"^[\d.\s)]+", "", c.section or "").strip(" :.-")
+            name = re.sub(r"^(?:(?:appendix|annex|chapter|section|part)\b[^:]{0,6}:|[\d.\s)]+)\s*", "", c.section or "", flags=re.I).strip(" :.-")
             if 3 < len(name) < 60 and name not in sections and not (title and title <= set(tokenize(name))) and "?" not in name:
                 sections.append(name)
         questions += [f"What does it say about {_in_sentence(n)}?" for n in sections[:3]]

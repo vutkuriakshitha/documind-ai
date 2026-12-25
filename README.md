@@ -115,11 +115,11 @@ pip install -r requirements-dev.txt
 python -m pytest
 ```
 
-Latest run: **98 passed, 0 failed** (Python 3.12, about 10 seconds). The same suite runs on GitHub for every push.
+Latest run: **99 passed, 0 failed** (Python 3.12, about 10 seconds). The same suite runs on GitHub for every push.
 
 | File | Covers | Result |
 | --- | --- | --- |
-| `test_answers.py` | End to end answers: right fact, right file, right highlight, honest refusals, follow-ups | 25 passed |
+| `test_answers.py` | End to end answers: right fact, right file, right highlight, honest refusals, follow-ups | 26 passed |
 | `test_viewer.py` | Evidence location for text, tables, charts, scans, Word and slides | 6 passed |
 | `test_api.py` | Upload to answer flow, private workspaces, limits, expiry, security headers | 9 passed |
 | `test_ingestion.py` | Parsing of every file type, OCR, tables, charts | 6 passed |

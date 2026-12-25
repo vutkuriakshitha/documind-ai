@@ -16,9 +16,11 @@ const state = {
   scope: "",
   history: [],
   busy: null, // the answer being written
+  asked: new Set(), // files that a question waited for
   cited: null, // { sources, citations, active } shown in the viewer
   health: null,
 };
+const inProgress = (doc) => ["uploading", "queued", "processing"].includes(doc.status);
 const isWide = () => matchMedia("(min-width: 1180px)").matches;
 
 // ------------------------------------------------------------------ messages at the bottom of the screen
@@ -103,8 +105,7 @@ class Row {
   /** Move the display one stage at a time towards what the server reports. */
   update(doc) {
     this.doc = doc;
-    const active = ["uploading", "queued", "processing"].includes(doc.status);
-    if (active && !this.panel) this.buildStages();
+    if (inProgress(doc) && !this.panel) this.buildStages();
     if (!this.panel) return this.settle();
     this.target = doc.status === "uploading" ? 0 : doc.status === "ready" ? STAGES.length : doc.status === "failed" ? Infinity : Math.max(1, STAGES.indexOf(doc.stage));
     this.advance();
@@ -383,7 +384,7 @@ addEventListener("paste", (e) => { if (e.clipboardData?.files.length) addFiles(e
 
 /** A finished upload introduces itself in the chat with questions it can answer. */
 async function onReady(doc) {
-  if (!doc || doc.sample) return;
+  if (!doc || doc.sample || state.asked.has(doc.id)) return; // a question was already waiting for it
   if (isWide()) openDocument(doc.id);
   const questions = await api.suggestions(doc.id, 3).catch(() => []);
   const kinds = [[doc.num_chunks, "passage"], [doc.stats.table, "table"], [doc.stats.figure, "figure"]].filter(([n]) => n).map(([n, w]) => plural(n, w));
@@ -496,13 +497,17 @@ async function showEmpty() {
 const MATCH = { high: "Strong match", medium: "Partial match", low: "Weak match" };
 
 /** Ask about the chosen scope, or about one document for a question that was suggested for it. */
+/** Files that a question should wait for, so that it isn't answered from half a library. */
+const stillReading = (docId) => [...state.pending.values(), ...state.docs].filter((d) => inProgress(d) && (!docId || d.id === docId));
+
 async function ask(question, docId = state.scope) {
   question = question.trim();
   if (!question || state.busy) return;
   $("#messages .empty")?.remove();
   const controller = new AbortController();
   const answer = el("div.answer");
-  const thinking = el("div.thinking", {}, el("i.mini"), "Searching your documents");
+  const status = el("span", {}, "Searching your documents");
+  const thinking = el("div.thinking", {}, el("i.mini"), status);
   const node = el("article.reply", { "aria-label": "Answer" }, thinking);
   const reply = { node, sources: [], citations: [], claims: {} };
   const asked = el("div.you", {}, question);
@@ -517,6 +522,11 @@ async function ask(question, docId = state.scope) {
   state.busy = { stop() { controller.abort(); stream.finished = true; stream.finish(); } };
   setBusy(true);
   let done = null, failed = null;
+  for (let files; !controller.signal.aborted && (files = stillReading(docId)).length; await wait(250)) {
+    for (const f of files) state.asked.add(f.id);
+    status.textContent = files.length === 1 ? `Reading ${files[0].filename} first` : `Reading ${files.length} files first`;
+  }
+  status.textContent = "Searching your documents";
   const started = performance.now();
   const reveal = async () => { // let the search animation register before the answer starts
     const left = reducedMotion() ? 0 : 520 - (performance.now() - started);
