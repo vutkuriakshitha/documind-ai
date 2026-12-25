@@ -1,36 +1,26 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- part: head -->
   <title>DocuMind AI: answers from your documents, with the page to prove it</title>
-  <meta name="description" content="Upload reports, scans, slides and spreadsheets, ask in plain language, and get answers that link to the exact passage they came from.">
-  <meta name="theme-color" content="#ffffff">
+  <meta name="description" content="Upload reports, scans, slides and spreadsheets, ask in plain language, and get answers that link to the exact passage they came from. Free, with or without an account.">
   <meta property="og:title" content="DocuMind AI">
   <meta property="og:description" content="Answers from your documents, with the page to prove it.">
   <meta property="og:type" content="website">
-  <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
-  <link rel="preload" href="/static/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/css/base.css">
+  <meta property="og:url" content="{{site}}/">
+  <meta property="og:image" content="{{site}}/static/img/share.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="{{site}}/">
   <link rel="stylesheet" href="/static/css/viewer.css">
   <link rel="stylesheet" href="/static/css/documents.css">
+  <link rel="stylesheet" href="/static/css/chat.css">
+  <link rel="stylesheet" href="/static/css/site.css">
   <link rel="stylesheet" href="/static/css/landing.css">
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
 
-  <header class="nav" id="nav">
-    <div class="wrap nav-row">
-      <a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a>
-      <nav class="nav-links" id="nav-links" aria-label="Main">
-        <a href="#how">How it works</a>
-        <a href="#features">Features</a>
-        <a href="#uses">Use cases</a>
-      </nav>
-      <a class="btn nav-cta" href="/app">Try DocuMind</a>
-      <button class="icon-btn nav-menu" id="nav-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav-links"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#menu"/></svg></button>
-    </div>
-  </header>
+  <!-- part: nav -->
 
   <main id="main">
     <section class="hero wrap">
@@ -41,7 +31,7 @@
           <a class="btn btn-lg" href="/app">Try DocuMind <svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#arrow"/></svg></a>
           <a class="btn btn-lg btn-quiet" href="#how">See how it works</a>
         </div>
-        <p class="hero-note">No sign-up. Six sample documents are ready to explore.</p>
+        <p class="hero-note">Free, and no account needed to start. Six sample documents are ready to explore.</p>
       </div>
       <div class="hero-art">
         <div class="hero-stage" id="hero" role="img" aria-label="Animation: a scan line passes over three pages of a clinical trial report. A table, a chart and a paragraph lift out and join into one answer that cites all three."></div>
@@ -69,7 +59,7 @@
               <div class="sheetlet"><div class="paper"><img src="/static/img/pages/urban_heat_study-1.webp" alt="" width="778" height="1100" loading="lazy"><i class="box b1"><b>Text</b></i><i class="box b2"><b>Table</b></i></div><i class="sweep"></i></div>
             </div>
             <i class="node" aria-hidden="true"></i>
-            <div class="stop-text"><h3>Understand</h3><p>It reads the text, rebuilds tables, measures charts and runs OCR on scans.</p></div>
+            <div class="stop-text"><h3>Understand</h3><p>It reads the text, rebuilds tables, reads charts and runs OCR on scans.</p></div>
           </li>
           <li class="stop">
             <div class="scene scene-find" aria-hidden="true">
@@ -132,8 +122,8 @@
             <div class="lock"><svg class="icon"><use href="/static/img/icons.svg#lock"/></svg></div>
             <span class="glyph" data-kind="pdf"><em>PDF</em></span><span class="glyph" data-kind="docx"><em>DOCX</em></span><span class="glyph" data-kind="text"><em>CSV</em></span>
           </div>
-          <h3>Private to your browser</h3>
-          <p>Nobody else sees what you upload. Files are deleted within 24 hours, or as soon as you press delete.</p>
+          <h3>Private to you</h3>
+          <p>Nobody else sees what you upload. Guest files expire after 24 hours. With an account they stay until you delete them.</p>
         </article>
         <article class="card card-why" data-reveal>
           <div class="card-art" aria-hidden="true">
@@ -143,6 +133,46 @@
           <h3>It shows its reasoning, and says when it doesn't know</h3>
           <p>Each source lists why it was picked. If your documents don't cover a question, you are told so.</p>
         </article>
+        <article class="card card-share" data-reveal>
+          <div class="card-art" aria-hidden="true">
+            <div class="shared-page"><b>How common was nausea in the trial?</b><span></span><span></span><i class="cite">1</i></div>
+            <p class="shared-link"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#link"/></svg>documind/s/4kQ2vR9x<em>Copied</em></p>
+          </div>
+          <h3>Share a chat with one link</h3>
+          <p>People see your questions, the answers and the passages behind them, never your files. Turn the link off whenever you like.</p>
+        </article>
+        <article class="card card-api" data-reveal>
+          <div class="card-art" aria-hidden="true">
+            <pre><i>POST</i> /api/ask
+{ <b>"question"</b>: "What is the late penalty?" }
+
+<i>200</i> OK
+{ <b>"answer"</b>: "10% per day, up to 5 days. [1]",
+  <b>"citations"</b>: [1] }</pre>
+          </div>
+          <h3>Use it from your own programs</h3>
+          <p>Everything the website does is an API call. Make a key in your account and follow the <a href="/developers">guide</a>.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="toolbox wrap" id="tools">
+      <div class="head" data-reveal>
+        <h2>More than questions</h2>
+        <p>Seven tools read whole documents for you. Pick one and try it here. The results are real, and every line has its source.</p>
+      </div>
+      <div class="dock" role="tablist" aria-label="Document tools" data-reveal>
+        <button role="tab" id="tool-brief" aria-controls="tool-stage" data-tool="brief" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#brief"/></svg><span>Brief</span></button>
+        <button role="tab" id="tool-compare" aria-controls="tool-stage" data-tool="compare" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#compare"/></svg><span>Compare</span></button>
+        <button role="tab" id="tool-extract" aria-controls="tool-stage" data-tool="extract" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#table"/></svg><span>Extract</span></button>
+        <button role="tab" id="tool-timeline" aria-controls="tool-stage" data-tool="timeline" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#timeline"/></svg><span>Timeline</span></button>
+        <button role="tab" id="tool-quiz" aria-controls="tool-stage" data-tool="quiz" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#quiz"/></svg><span>Quiz</span></button>
+        <button role="tab" id="tool-flashcards" aria-controls="tool-stage" data-tool="flashcards" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#cards"/></svg><span>Flashcards</span></button>
+        <button role="tab" id="tool-privacy" aria-controls="tool-stage" data-tool="privacy" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#shield"/></svg><span>Privacy check</span></button>
+      </div>
+      <div class="stage" id="tool-stage" role="tabpanel" data-reveal>
+        <div class="stage-head"><p id="stage-text"></p><div id="stage-files"></div></div>
+        <div class="stage-body"><div id="stage-result"></div></div>
       </div>
     </section>
 
@@ -175,26 +205,13 @@
           <img src="/static/img/pages/urban_heat_study-1.webp" alt="" loading="lazy"><img src="/static/img/pages/clinical_trial_report-2.webp" alt="" loading="lazy"><img src="/static/img/pages/clinical_trial_report-3.webp" alt="" loading="lazy"><img src="/static/img/pages/clinical_trial_report-1.webp" alt="" loading="lazy">
         </div>
         <h2>Bring a document. Leave with the answer.</h2>
-        <p>Open the workspace, add a file and ask your first question. It is free and needs no account.</p>
-        <a class="btn btn-lg" href="/app">Try DocuMind <svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#arrow"/></svg></a>
+        <p>Open the workspace, add a file and ask your first question. Sign up when you want to keep your library.</p>
+        <div class="hero-actions"><a class="btn btn-lg" href="/app">Try DocuMind <svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#arrow"/></svg></a><a class="btn btn-lg btn-quiet" href="/signup" data-guest>Create a free account</a></div>
       </div>
     </section>
   </main>
 
-  <footer class="footer wrap">
-    <div class="footer-main">
-      <a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a>
-      <p>Multimodal document intelligence with cited answers.</p>
-    </div>
-    <nav aria-label="Footer">
-      <a href="#how">How it works</a>
-      <a href="#features">Features</a>
-      <a href="#uses">Use cases</a>
-      <a href="/app">Open the app</a>
-      <a href="https://github.com/vutkuriakshitha/documind-ai"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#github"/></svg>GitHub</a>
-    </nav>
-    <p class="footer-note">The sample documents, people and companies on this site are fictional.</p>
-  </footer>
+  <!-- part: footer -->
   <script type="module" src="/static/js/landing.js"></script>
 </body>
 </html>

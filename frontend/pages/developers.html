@@ -1,1 +1,141 @@
-<!doctype html><title>developers</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- part: head -->
+  <title>DocuMind API guide</title>
+  <meta name="description" content="Upload documents, ask questions and run document tools from your own programs.">
+  <meta property="og:title" content="DocuMind API guide">
+  <meta property="og:description" content="Upload documents, ask questions and run document tools from your own programs.">
+  <link rel="stylesheet" href="/static/css/site.css">
+  <link rel="stylesheet" href="/static/css/pages.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <!-- part: nav -->
+  <main class="guide wrap" id="main">
+    <div class="guide-head"><h1>Build with the DocuMind API</h1><p>Everything the website does is available over HTTPS and JSON: upload files, ask questions and get answers with the passages they come from.</p></div>
+    <nav class="guide-nav" aria-label="On this page"><a href="#start">Get a key</a><a href="#upload">Upload</a><a href="#ask">Ask</a><a href="#stream">Stream</a><a href="#document-tools">Document tools</a><a href="#endpoints">Endpoints</a><a href="#limits">Limits and errors</a></nav>
+    <div>
+      <section id="start"><h2>Get a key</h2><p><a href="/signup">Create a free account</a>, then make a key under <a href="/account#keys">API keys</a>. Send it with every request in the <code>Authorization</code> header. Keep it on your server, never in a web page.</p><div class="sample"><pre data-lang="curl"><code>export DOCUMIND_KEY="dm_..."
+
+curl {{site}}/api/documents \
+  -H "Authorization: Bearer $DOCUMIND_KEY"</code></pre><pre data-lang="Python" hidden><code>import os
+import requests
+
+site = "{{site}}"
+session = requests.Session()
+session.headers["Authorization"] = f"Bearer {os.environ['DOCUMIND_KEY']}"
+
+print(session.get(f"{site}/api/documents").json())</code></pre><pre data-lang="JavaScript" hidden><code>const site = "{{site}}";
+const headers = { Authorization: `Bearer ${process.env.DOCUMIND_KEY}` };
+
+const documents = await fetch(`${site}/api/documents`, { headers }).then((r) =&gt; r.json());
+console.log(documents);</code></pre></div></section>
+      <section id="upload"><h2>Upload a document</h2><p>PDF, Word, PowerPoint, images, text, Markdown and CSV files work. Each file is read in the background, so check its status before you ask about it.</p><div class="sample"><pre data-lang="curl"><code>curl {{site}}/api/documents \
+  -H "Authorization: Bearer $DOCUMIND_KEY" \
+  -F "files=@report.pdf"
+
+# Reading takes a few seconds. Ask again until "status" is "ready".
+curl {{site}}/api/documents/DOCUMENT_ID \
+  -H "Authorization: Bearer $DOCUMIND_KEY"</code></pre><pre data-lang="Python" hidden><code>import time
+
+with open("report.pdf", "rb") as f:
+    doc = session.post(f"{site}/api/documents", files={"files": f}).json()["accepted"][0]
+
+while doc["status"] in ("queued", "processing"):
+    time.sleep(1)
+    doc = session.get(f"{site}/api/documents/{doc['id']}").json()
+
+print(doc["status"], doc["num_pages"], "pages")</code></pre><pre data-lang="JavaScript" hidden><code>import { openAsBlob } from "node:fs";
+
+const form = new FormData();
+form.append("files", await openAsBlob("report.pdf"), "report.pdf");
+const { accepted } = await fetch(`${site}/api/documents`, { method: "POST", headers, body: form }).then((r) =&gt; r.json());
+
+let doc = accepted[0];
+while (["queued", "processing"].includes(doc.status)) {
+  await new Promise((resolve) =&gt; setTimeout(resolve, 1000));
+  doc = await fetch(`${site}/api/documents/${doc.id}`, { headers }).then((r) =&gt; r.json());
+}
+console.log(doc.status, doc.num_pages, "pages");</code></pre></div></section>
+      <section id="ask"><h2>Ask a question</h2><p>The reply holds the <code>answer</code> with numbered citations, and the <code>sources</code> they point to. <code>confidence_label</code> says how closely the passages match. If your documents don't cover the question, <code>citations</code> is empty and the answer says so.</p><div class="sample"><pre data-lang="curl"><code>curl {{site}}/api/ask \
+  -H "Authorization: Bearer $DOCUMIND_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How much did Glucora 20 mg reduce HbA1c?"}'</code></pre><pre data-lang="Python" hidden><code>reply = session.post(f"{site}/api/ask", json={
+    "question": "How much did Glucora 20 mg reduce HbA1c?",
+    # "doc_ids": [doc["id"]],  # leave out to search every document
+}).json()
+
+print(reply["answer"])
+for source in reply["sources"]:
+    if source["n"] in reply["citations"]:
+        print(source["n"], source["filename"], "page", source["page"])</code></pre><pre data-lang="JavaScript" hidden><code>const reply = await fetch(`${site}/api/ask`, {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "application/json" },
+  body: JSON.stringify({ question: "How much did Glucora 20 mg reduce HbA1c?" }),
+}).then((r) =&gt; r.json());
+
+console.log(reply.answer);
+for (const source of reply.sources.filter((s) =&gt; reply.citations.includes(s.n))) {
+  console.log(source.n, source.filename, "page", source.page);
+}</code></pre></div></section>
+      <section id="stream"><h2>Stream the answer</h2><p>For a chat window, read the answer while it is written. The reply is a stream of server-sent events: <code>sources</code> first, then many <code>token</code> events, then one <code>done</code> with the complete result.</p><div class="sample"><pre data-lang="curl"><code>curl -N {{site}}/api/ask/stream \
+  -H "Authorization: Bearer $DOCUMIND_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"question": "How common was nausea?"}'</code></pre><pre data-lang="Python" hidden><code>import json
+
+with session.post(f"{site}/api/ask/stream", json={"question": "How common was nausea?"}, stream=True) as response:
+    for line in response.iter_lines(decode_unicode=True):
+        if line.startswith("data: "):
+            event = json.loads(line[6:])
+            if event["type"] == "token":
+                print(event["text"], end="", flush=True)</code></pre><pre data-lang="JavaScript" hidden><code>const response = await fetch(`${site}/api/ask/stream`, {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "application/json" },
+  body: JSON.stringify({ question: "How common was nausea?" }),
+});
+
+let buffer = "";
+for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
+  buffer += part;
+  const events = buffer.split("\n\n");
+  buffer = events.pop();
+  for (const text of events) {
+    const event = JSON.parse(text.slice(text.indexOf("data: ") + 6));
+    if (event.type === "token") process.stdout.write(event.text);
+  }
+}</code></pre></div></section>
+      <section id="document-tools"><h2>Document tools</h2><p>Seven tools work on whole documents. Every line of every result has a number <code>n</code> that points into its <code>sources</code>.</p><div class="sample"><pre data-lang="curl"><code>curl {{site}}/api/tools/extract \
+  -H "Authorization: Bearer $DOCUMIND_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"doc_ids": ["DOCUMENT_ID"], "options": {"fields": ["sample size", "duration"]}}'</code></pre><pre data-lang="Python" hidden><code>documents = session.get(f"{site}/api/documents").json()
+
+table = session.post(f"{site}/api/tools/extract", json={
+    "doc_ids": [d["id"] for d in documents[:3]],
+    "options": {"fields": ["sample size", "duration"]},
+}).json()
+
+for name, row in zip(table["documents"], table["cells"]):
+    print(name, [cell["text"] if cell else None for cell in row])</code></pre><pre data-lang="JavaScript" hidden><code>const table = await fetch(`${site}/api/tools/extract`, {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "application/json" },
+  body: JSON.stringify({
+    doc_ids: documents.slice(0, 3).map((d) =&gt; d.id),
+    options: { fields: ["sample size", "duration"] },
+  }),
+}).then((r) =&gt; r.json());
+
+table.documents.forEach((name, i) =&gt; {
+  console.log(name, table.cells[i].map((cell) =&gt; cell?.text ?? null));
+});</code></pre></div>
+        <table class="endpoints"><tbody><tr><td><code>brief</code></td><td>Key points, main numbers and dates</td></tr><tr><td><code>compare</code></td><td>Two to four documents side by side. Option: <code>fields</code></td></tr><tr><td><code>extract</code></td><td>The same details from up to 12 documents, as a table. Option: <code>fields</code></td></tr><tr><td><code>timeline</code></td><td>Every date, in order</td></tr><tr><td><code>quiz</code></td><td>Multiple-choice questions. Options: <code>count</code>, <code>round</code></td></tr><tr><td><code>flashcards</code></td><td>Question and answer cards</td></tr><tr><td><code>privacy</code></td><td>Emails, phone, card, bank and ID numbers, partly hidden</td></tr></tbody></table></section>
+      <section id="endpoints"><h2>Endpoints</h2><p>These are the ones most programs need. The <a href="/docs">API reference</a> lists all of them, and lets you try each one in the browser.</p>
+        <table class="endpoints"><tbody><tr><td><code>GET /api/documents</code></td><td>List documents with their status</td></tr><tr><td><code>POST /api/documents</code></td><td>Upload one or more files</td></tr><tr><td><code>POST /api/documents/text</code></td><td>Add text as a document</td></tr><tr><td><code>DELETE /api/documents/{id}</code></td><td>Delete a document</td></tr><tr><td><code>POST /api/ask</code></td><td>Ask a question</td></tr><tr><td><code>POST /api/ask/stream</code></td><td>Ask and stream the answer</td></tr><tr><td><code>POST /api/search</code></td><td>Find passages without writing an answer</td></tr><tr><td><code>POST /api/tools/{tool}</code></td><td>Run a document tool</td></tr><tr><td><code>GET /api/chats</code></td><td>List saved chats</td></tr></tbody></table></section>
+      <section id="limits"><h2>Limits and errors</h2><p>An account holds up to 60 documents and 50 MB. You can upload 30 files an hour and ask 30 questions a minute; a document tool counts as two. The free server sleeps when nobody uses it, so the first request after a break can take up to a minute.</p>
+        <table class="endpoints"><tbody><tr><td><code>400</code></td><td>The request or file has a problem. <code>detail</code> explains it</td></tr><tr><td><code>401</code></td><td>The key is missing or was deleted</td></tr><tr><td><code>404</code></td><td>Not found, or it belongs to somebody else</td></tr><tr><td><code>429</code></td><td>Too many requests. Wait for the seconds in <code>Retry-After</code></td></tr><tr><td><code>503</code></td><td>Many answers are being written at once. Try again shortly</td></tr></tbody></table></section>
+    </div>
+  </main>
+  <!-- part: footer -->
+  <script type="module" src="/static/js/developers.js"></script>
+</body>
+</html>

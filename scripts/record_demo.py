@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 
 from documind.config import Settings  # noqa: E402
 from documind.pipeline import DocuMind  # noqa: E402
-from documind.store import SAMPLES  # noqa: E402
+from documind.tools import Tools  # noqa: E402
 
 IMAGES = ROOT / "frontend" / "img" / "pages"
 OUTPUT = ROOT / "frontend" / "demo.json"
@@ -43,13 +43,35 @@ PROOF = [
 ]
 
 
+# What the tools section shows. The visitor form is made up for this page.
+TOOLS = {
+    "brief": (["clinical_trial_report.pdf"], {}),
+    "compare": (["clinical_trial_report.pdf", "urban_heat_study.pdf"], {"fields": ["main finding", "sample size", "duration", "limitations"]}),
+    "extract": (["clinical_trial_report.pdf", "urban_heat_study.pdf", "course_handbook.docx"], {"fields": ["duration", "sample size", "main finding"]}),
+    "timeline": (["clinical_trial_report.pdf", "urban_heat_study.pdf", "quarterly_review.pptx"], {}),
+    "quiz": (["course_handbook.docx"], {"count": 5}),
+    "flashcards": (["course_handbook.docx"], {}),
+    "privacy": (["visitor_form.txt"], {}),
+}
+VISITOR_FORM = """Visitor form
+
+Name: Jonas Verne
+Email: jonas.verne@example.com
+Phone: +44 20 7946 0958
+
+Card for the parking deposit: 4242 4242 4242 4242
+
+Emergency contact: lena.verne@example.com, +44 20 7946 0321
+"""
+
+
 def main() -> None:
     IMAGES.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
         app = DocuMind(Settings(data_dir=Path(tmp), seed_samples=True, seed_dir=None, _env_file=None))
         for doc_id in app.missing_samples():
             app.process(doc_id)
-        by_name = {d["filename"]: d for d in app.visible(SAMPLES)}
+        by_name = {d["filename"]: d for d in app.visible()}
 
         docs, answers = {}, {}
         for domain, (filename, questions) in DOMAINS.items():
@@ -64,13 +86,13 @@ def main() -> None:
                 docs[filename]["images"].append(f"{stem}-{page}.webp")
             for block in view.get("blocks") or []:
                 if block["figure_chunk"]:
-                    figure = Image.open(app.figure_path(app.store.get_chunk(block["figure_chunk"])))
+                    figure = Image.open(app.figure_path(app.get_chunk(block["figure_chunk"])[0], doc))
                     figure.thumbnail((1100, 1600))
                     figure.save(IMAGES / f"{stem}-figure.webp", quality=82, method=6)
                     block["figure_chunk"] = f"{stem}-figure.webp"
             answers[domain] = []
             for question in questions:
-                result = app.ask(question, [doc["id"]], workspace=SAMPLES)
+                result = app.ask(question, [doc["id"]])
                 cited = [s for s in result["sources"] if s["n"] in result["citations"]]
                 answers[domain].append({"question": question, "answer": result["answer"], "filename": filename, "confidence": result["confidence_label"],
                                         "sources": [{"n": s["n"], "type": s["type"], "page": s["page"], "section": s["section"], "filename": filename} for s in cited],
@@ -78,11 +100,24 @@ def main() -> None:
 
         proof = []
         for kind, filename, page, claim in PROOF:
-            chunk = next(c for c in app.store.get_chunks(by_name[filename]["id"]) if c.type == kind and c.page == page and key_figure(claim) in c.text)
+            chunk = next(c for c in app.get_chunks(by_name[filename]) if c.type == kind and c.page == page and key_figure(claim) in c.text)
             proof.append({"kind": kind, "filename": filename, "page": page, "place": locate(app, by_name[filename], chunk.id, claim)})
 
-    OUTPUT.write_text(json.dumps({"docs": docs, "answers": answers, "proof": proof}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
+        form = app.add_file("visitor_form.txt", VISITOR_FORM.encode())
+        app.process(form["id"])
+        by_name["visitor_form.txt"] = app.get(form["id"])
+        tools = {}
+        for tool, (names, options) in TOOLS.items():
+            *_, last = Tools(app).run(tool, [by_name[n] for n in names], options)
+            result = last["result"]
+            tools[tool] = {**result, "sources": [{**{k: s[k] for k in ("n", "filename", "type", "page")}, "text": shorten(s["text"])} for s in result["sources"]]}
+
+    OUTPUT.write_text(json.dumps({"docs": docs, "answers": answers, "proof": proof, "tools": tools}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
     print(f"Wrote {OUTPUT.relative_to(ROOT)} ({OUTPUT.stat().st_size // 1024} KB) and {len(list(IMAGES.iterdir()))} page images")
+
+
+def shorten(text: str, limit: int = 420) -> str:
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
 
 
 def key_figure(claim: str) -> str:
@@ -98,7 +133,7 @@ def claim_for(answer: str, n: int) -> str:
 
 
 def locate(app: DocuMind, doc: dict, chunk_id: str, claim: str) -> dict:
-    place = app.locate(app.store.get_chunk(chunk_id), doc, claim)
+    place = app.locate(app.get_chunk(chunk_id)[0], doc, claim)
     return {k: v for k, v in place.items() if k in {"view", "page", "quote", "passage", "exact"}}
 
 

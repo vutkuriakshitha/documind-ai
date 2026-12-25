@@ -1,1 +1,25 @@
-<!doctype html><title>shared</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- part: head -->
+  <title>{{title}}, DocuMind AI</title>
+  <meta name="description" content="A shared chat with answers and the passages they come from.">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="Answers from documents, with the passages they come from. Shared from DocuMind AI.">
+  <meta property="og:type" content="article">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/static/css/site.css">
+  <link rel="stylesheet" href="/static/css/chat.css">
+  <link rel="stylesheet" href="/static/css/pages.css">
+</head>
+<body>
+  <header class="shared-top"><div class="wrap"><a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a><a class="btn btn-sm" href="/app">Try DocuMind</a></div></header>
+  <main class="shared">
+    <h1>{{title}}</h1>
+    <p class="shared-meta" id="shared-meta">Shared chat</p>
+    <div class="shared-thread" id="messages" aria-live="off"></div>
+    <aside class="shared-end"><h2>Ask your own documents</h2><p>Upload a report, a scan or a slide deck and get answers like these, each linked to its source.</p><a class="btn btn-lg" href="/app">Try DocuMind <svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#arrow"/></svg></a></aside>
+  </main>
+  <script type="module" src="/static/js/shared.js"></script>
+</body>
+</html>

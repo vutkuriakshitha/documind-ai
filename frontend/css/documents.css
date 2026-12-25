@@ -11,11 +11,6 @@
 .doc-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--navy); font-weight: 650; font-size: 0.9rem; line-height: 1.4; }
 .doc-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--slate-2); font-size: 0.78rem; line-height: 1.45; }
 .doc.failed .doc-meta { color: var(--danger); white-space: normal; }
-.doc-del { position: absolute; right: 6px; top: 12px; width: 36px; height: 36px; opacity: 0; }
-.doc:hover .doc-del, .doc-del:focus-visible, .doc:focus-within .doc-del { opacity: 1; }
-.doc-del:hover { background: #fdeceb; color: var(--danger); }
-.doc-del .icon { width: 18px; height: 18px; }
-@media (hover: none) { .doc-del { opacity: 1; } }
 
 /* file glyph: a small page that is scanned while the document is processed */
 .glyph { position: relative; width: 36px; height: 44px; flex: none; border: 1.5px solid var(--line-2); border-radius: 7px; background: #fff; overflow: hidden; }

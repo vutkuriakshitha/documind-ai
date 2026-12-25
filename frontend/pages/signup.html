@@ -1,1 +1,42 @@
-<!doctype html><title>signup</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- part: head -->
+  <title>Sign up for DocuMind AI</title>
+  <meta name="description" content="Create a free DocuMind account to keep your documents and chats.">
+  <link rel="stylesheet" href="/static/css/pages.css">
+</head>
+<body class="auth">
+  <main class="auth-main">
+    <div class="auth-top"><a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a></div>
+    <div class="auth-box" id="auth-box">
+      <h1>Create your account</h1>
+      <p class="auth-intro">It is free. Files and chats from this browser move into your account.</p>
+      <form class="field-form" id="auth-form" data-kind="signup" novalidate>
+        <label class="field"><span>Name</span><input type="text" name="name" autocomplete="name" required maxlength="80"></label>
+        <label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" required maxlength="254"></label>
+        <label class="field"><span>Password</span><span class="with-peek"><input type="password" name="password" autocomplete="new-password" required><button class="icon-btn peek" type="button" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#eye"/></svg></button></span><small>At least 8 characters. Three or four unrelated words work well.</small></label>
+        <p class="error" id="auth-error" role="alert" hidden></p>
+        <button class="btn btn-lg" type="submit">Create account</button>
+      </form>
+      <p class="auth-foot">Already have an account? <a href="/login">Log in</a></p>
+    </div>
+    <p class="auth-legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/app">Continue as a guest</a></p>
+  </main>
+  <aside class="auth-side">
+    <div class="auth-art" aria-hidden="true">
+      <!-- part: scene -->
+    </div>
+    <div class="auth-copy">
+      <h2>What an account adds</h2>
+      <ul>
+        <li><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#library"/></svg><span>Up to 60 documents that stay until you delete them</span></li>
+        <li><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#chat"/></svg><span>Every chat saved, on all your devices</span></li>
+        <li><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#share"/></svg><span>Public links to the chats you choose to share</span></li>
+        <li><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#key"/></svg><span>An API key for your own programs</span></li>
+      </ul>
+    </div>
+  </aside>
+  <script type="module" src="/static/js/auth.js"></script>
+</body>
+</html>

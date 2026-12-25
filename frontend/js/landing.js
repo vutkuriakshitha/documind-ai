@@ -1,27 +1,13 @@
 // Landing page: scroll effects, and product demos that replay answers recorded from DocuMind itself.
 import { startHero } from "./hero.js";
 import { AnswerStream } from "./markdown.js";
-import { $, $$, el, icon, placeOf, reducedMotion, wait } from "./ui.js";
+import { renderResult } from "./results.js";
+import "./site.js";
+import { $, $$, el, icon, openPanel, placeOf, reducedMotion, wait } from "./ui.js";
 import { DocViewer } from "./viewer.js";
 
 document.documentElement.classList.add("js");
 startHero($("#hero"), $("#hero-toggle"));
-
-// ------------------------------------------------------------------ navigation
-const nav = $("#nav"), menu = $("#nav-menu");
-const setMenu = (open) => {
-  nav.classList.toggle("open", open);
-  menu.setAttribute("aria-expanded", String(open));
-};
-menu.addEventListener("click", () => setMenu(!nav.classList.contains("open")));
-$("#nav-links").addEventListener("click", () => setMenu(false));
-addEventListener("click", (e) => { if (!nav.contains(e.target)) setMenu(false); });
-addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && nav.classList.contains("open")) {
-    setMenu(false);
-    menu.focus();
-  }
-});
 
 // ------------------------------------------------------------------ reveal on scroll
 const revealer = new IntersectionObserver((entries) => {
@@ -93,10 +79,7 @@ function whileVisible(node, onChange, threshold = 0.35) {
     frame = drawn === to ? null : requestAnimationFrame(step);
   };
   const wake = () => { frame ??= requestAnimationFrame(step); };
-  addEventListener("scroll", () => {
-    nav.classList.toggle("stuck", scrollY > 8);
-    wake();
-  }, { passive: true });
+  addEventListener("scroll", wake, { passive: true });
   new ResizeObserver(() => { layout(); wake(); }).observe(flow);
   document.fonts.ready.then(() => { layout(); wake(); });
 }
@@ -210,6 +193,63 @@ function framedViewer(frame) {
   }, 0.3);
 }
 
+/** Arrow keys, Home and End move between the tabs of one row. */
+function tabKeys(tabs, select) {
+  tabs.forEach((tab, i) => tab.addEventListener("keydown", (e) => {
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    select(tabs[(to + tabs.length) % tabs.length], true);
+  }));
+}
+/** Mark one tab as chosen, and bring it into view when the row scrolls. */
+function markTab(tabs, chosen, focus) {
+  for (const tab of tabs) {
+    tab.setAttribute("aria-selected", String(tab === chosen));
+    tab.tabIndex = tab === chosen ? 0 : -1;
+  }
+  if (focus) chosen.focus();
+  const strip = chosen.parentElement;
+  strip.scrollTo({ left: chosen.offsetLeft - (strip.clientWidth - chosen.offsetWidth) / 2, behavior: "smooth" });
+}
+
+// Document tools: results recorded from the real tools, shown with the same code as in the app.
+{
+  const TEXT = {
+    brief: "A page to read before the meeting: key points, main numbers and dates.",
+    compare: "Two to four documents side by side, on whatever you name.",
+    extract: "Name the details you need and get one row for each file.",
+    timeline: "Every date in every file, in order.",
+    quiz: "Questions made from the facts in a document. Try it.",
+    flashcards: "Cards to learn from. Press one to turn it over.",
+    privacy: "Finds emails, phone, card, bank and ID numbers before you share a file.",
+  };
+  const tabs = $$(".dock [role=tab]"), panel = $("#tool-stage"), root = $("#stage-result");
+  const select = (tab, focus = false) => {
+    const result = demo.tools[tab.dataset.tool];
+    markTab(tabs, tab, focus);
+    panel.setAttribute("aria-labelledby", tab.id);
+    $("#stage-text").textContent = TEXT[result.tool];
+    $("#stage-files").replaceChildren(...result.documents.map((name) => el("span.file", {}, name)));
+    renderResult(root, result, { label: (n) => `Source ${n}: ${result.sources[n - 1].filename}`, onAsk: (q) => { location.href = `/app?q=${encodeURIComponent(q)}`; } });
+    root.parentElement.scrollTop = 0;
+  };
+  tabs.forEach((tab) => tab.addEventListener("click", () => select(tab)));
+  tabKeys(tabs, select);
+  root.addEventListener("click", (e) => { // a source number shows its passage
+    const cite = e.target.closest(".cite"), result = demo.tools[tabs.find((t) => t.tabIndex === 0).dataset.tool];
+    const s = cite && result.sources[cite.dataset.n - 1];
+    if (s) openPanel(cite, el("figure.passage", {}, el("blockquote", {}, s.text), el("figcaption", {}, s.filename, s.page ? `, ${placeOf(s)}` : "")), { label: `Source ${s.n}` });
+  });
+  tabs.forEach((t) => { t.tabIndex = t === tabs[0] ? 0 : -1; t.setAttribute("aria-selected", String(t === tabs[0])); });
+  const starter = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) return;
+    starter.disconnect();
+    select(tabs[0]);
+  }, { threshold: 0.15 });
+  starter.observe(panel);
+}
+
 // Use cases
 {
   const USES = {
@@ -218,7 +258,7 @@ function framedViewer(frame) {
     research: { title: "Findings, methods and limits, sourced", text: "Ask across papers with multi-column layouts, tables and figures, then check each claim in the original." },
     enterprise: { title: "Board decks and policies that answer back", text: "Pull a figure from slide 3 or a rule from the handbook, and share it with its source attached." },
   };
-  const tabs = $$('[role="tab"]'), pill = $(".tab-pill"), copy = $(".use-copy"), chat = $(".use-chat"), panel = $("#use-panel");
+  const tabs = $$('.tabs [role="tab"]'), pill = $(".tab-pill"), copy = $(".use-copy"), chat = $(".use-chat"), panel = $("#use-panel");
   const viewer = framedViewer($(".use-source"));
   let turn = 0, current = null;
 
@@ -256,17 +296,9 @@ function framedViewer(frame) {
   }
   function select(use, focus = false) {
     current = use;
-    for (const tab of tabs) {
-      const on = tab.dataset.use === use;
-      tab.setAttribute("aria-selected", String(on));
-      tab.tabIndex = on ? 0 : -1;
-      if (on) {
-        panel.setAttribute("aria-labelledby", tab.id);
-        if (focus) tab.focus();
-        const strip = tab.parentElement;
-        strip.scrollTo({ left: tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
-      }
-    }
+    const chosen = tabs.find((t) => t.dataset.use === use);
+    markTab(tabs, chosen, focus);
+    panel.setAttribute("aria-labelledby", chosen.id);
     movePill();
     const items = demo.answers[use];
     const more = el("a.more", {}, "Ask it in the app", icon("arrow"));
@@ -279,15 +311,8 @@ function framedViewer(frame) {
     link(items[0]);
     ask(items[0], chips, 0);
   }
-  tabs.forEach((tab, i) => {
-    tab.addEventListener("click", () => select(tab.dataset.use));
-    tab.addEventListener("keydown", (e) => {
-      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
-      if (to === undefined) return;
-      e.preventDefault();
-      select(tabs[(to + tabs.length) % tabs.length].dataset.use, true);
-    });
-  });
+  tabs.forEach((tab) => tab.addEventListener("click", () => select(tab.dataset.use)));
+  tabKeys(tabs, (tab) => select(tab.dataset.use, true));
   new ResizeObserver(movePill).observe($(".tabs"));
   document.fonts.ready.then(movePill);
   tabs[0].setAttribute("aria-selected", "true");

@@ -1,1 +1,38 @@
-<!doctype html><title>account</title>
+<!doctype html>
+<html lang="en">
+<head>
+  <!-- part: head -->
+  <title>Your DocuMind account</title>
+  <meta name="description" content="Profile, usage, devices, API keys and your data.">
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="/static/css/site.css">
+  <link rel="stylesheet" href="/static/css/pages.css">
+</head>
+<body class="account-page">
+  <header class="shared-top"><div class="wrap"><a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a><a class="btn btn-sm btn-quiet" href="/app"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#left"/></svg>Back to the app</a></div></header>
+  <main class="settings wrap" id="settings" hidden>
+    <aside class="settings-nav"><h1>Account</h1><nav aria-label="Account sections"><a href="#profile">Profile</a><a href="#usage">Usage</a><a href="#password">Password</a><a href="#devices">Devices</a><a href="#keys">API keys</a><a href="#data">Your data</a></nav></aside>
+    <div class="settings-body">
+      <section id="profile"><h2>Profile</h2>
+        <form class="field-form" id="profile-form" novalidate>
+          <div class="pair"><label class="field"><span>Name</span><input type="text" name="name" autocomplete="name" required maxlength="80"></label><label class="field"><span>Email</span><input type="email" name="email" autocomplete="email" required maxlength="254"></label></div>
+          <div id="profile-password" hidden><label class="field"><span>Current password</span><span class="with-peek"><input type="password" name="password" autocomplete="current-password" required><button class="icon-btn peek" type="button" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#eye"/></svg></button></span><small>Needed to change your email address.</small></label></div>
+          <div class="form-row"><button class="btn" type="submit">Save profile</button></div>
+        </form></section>
+      <section id="usage"><h2>Usage</h2><div class="usage-grid" id="usage-grid"></div></section>
+      <section id="password"><h2>Password</h2>
+        <form class="field-form" id="password-form" novalidate>
+          <div class="pair"><label class="field"><span>Current password</span><span class="with-peek"><input type="password" name="current" autocomplete="current-password" required><button class="icon-btn peek" type="button" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#eye"/></svg></button></span></label><label class="field"><span>New password</span><span class="with-peek"><input type="password" name="password" autocomplete="new-password" required><button class="icon-btn peek" type="button" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#eye"/></svg></button></span><small>At least 8 characters. Your other devices are logged out.</small></label></div>
+          <div class="form-row"><button class="btn" type="submit">Change password</button></div>
+        </form>
+        <div class="row-line"><div><b>Recovery code</b><p>The only way back in if you forget your password. DocuMind doesn't send email.</p></div><button class="btn btn-quiet" id="new-code" type="button">Create a new code</button></div></section>
+      <section id="devices"><h2>Devices</h2><p>Where your account is logged in. Each one is logged out after 30 days without use.</p><ul class="rows" id="session-list"></ul><button class="btn btn-quiet" id="end-others" type="button" hidden>Log out other devices</button></section>
+      <section id="keys"><h2>API keys</h2><p>Use DocuMind from your own programs. The <a href="/developers">API guide</a> shows how.</p><ul class="rows" id="key-list"></ul><button class="btn btn-quiet" id="new-key" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#plus"/></svg>Create a key</button></section>
+      <section id="data"><h2>Your data</h2>
+        <div class="row-line"><div><b>Download everything</b><p>A ZIP file with your documents and your chats as Markdown.</p></div><a class="btn btn-quiet" href="/api/account/export" download><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#download"/></svg>Download</a></div>
+        <div class="row-line"><div><b>Delete account</b><p>Removes your account, documents, chats and shared links straight away. This can't be undone.</p></div><button class="btn btn-danger" id="delete-account" type="button">Delete account</button></div></section>
+    </div>
+  </main>
+  <script type="module" src="/static/js/account.js"></script>
+</body>
+</html>

@@ -9,8 +9,10 @@
   <link rel="icon" href="/static/img/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/static/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/css/base.css">
+  <link rel="stylesheet" href="/static/css/components.css">
   <link rel="stylesheet" href="/static/css/viewer.css">
   <link rel="stylesheet" href="/static/css/documents.css">
+  <link rel="stylesheet" href="/static/css/chat.css">
   <link rel="stylesheet" href="/static/css/app.css">
 </head>
 <body>
@@ -21,26 +23,44 @@
     <div class="top-actions">
       <button class="btn btn-quiet btn-sm" id="new-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#new"/></svg><span>New chat</span></button>
       <button class="btn btn-quiet btn-sm only-medium" id="open-source" type="button" aria-expanded="false" aria-controls="source"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#page"/></svg><span>Source</span></button>
+      <div class="account" id="account"></div>
     </div>
   </header>
 
   <main class="panes">
-    <aside class="library" id="library" aria-label="Documents">
+    <aside class="library" id="library" aria-label="Library">
       <div class="library-head">
-        <h1>Documents</h1>
-        <button class="icon-btn only-small" id="close-library" type="button" aria-label="Close documents"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#close"/></svg></button>
+        <div class="segmented" role="tablist" aria-label="Library">
+          <button role="tab" id="tab-documents" type="button" data-tab="documents" aria-selected="true" aria-controls="panel-documents">Documents</button>
+          <button role="tab" id="tab-chats" type="button" data-tab="chats" aria-selected="false" aria-controls="panel-chats" tabindex="-1">Chats</button>
+        </div>
+        <button class="icon-btn only-small" id="close-library" type="button" aria-label="Close library"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#close"/></svg></button>
       </div>
-      <button class="drop" id="drop" type="button">
-        <span class="drop-art" aria-hidden="true"><i></i><i></i><i></i></span>
-        <span><b>Upload documents</b><small>Drop files here, or browse</small></span>
-      </button>
-      <input type="file" id="file" multiple hidden>
-      <label class="find"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#search"/></svg><span class="sr-only">Search documents by name</span><input id="find" type="search" placeholder="Search documents" autocomplete="off"></label>
-      <div class="docs" id="docs" aria-live="off"></div>
-      <p class="privacy" id="privacy" hidden><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#lock"/></svg><span></span></p>
+      <div class="library-panel" id="panel-documents" role="tabpanel" aria-labelledby="tab-documents">
+        <button class="drop" id="drop" type="button">
+          <span class="drop-art" aria-hidden="true"><i></i><i></i><i></i></span>
+          <span><b>Upload documents</b><small>Drop files here, or browse</small></span>
+        </button>
+        <input type="file" id="file" multiple hidden>
+        <div class="find-row">
+          <label class="find"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#search"/></svg><span class="sr-only">Search documents by name</span><input id="find" type="search" placeholder="Search documents" autocomplete="off"></label>
+          <button class="icon-btn boxed" id="paste" type="button" aria-label="Add text" title="Add text"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#paste"/></svg></button>
+        </div>
+        <div class="docs" id="docs" aria-live="off"></div>
+      </div>
+      <div class="library-panel" id="panel-chats" role="tabpanel" aria-labelledby="tab-chats" hidden>
+        <label class="find"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#search"/></svg><span class="sr-only">Search chats by title</span><input id="find-chat" type="search" placeholder="Search chats" autocomplete="off"></label>
+        <div class="docs" id="chats" aria-live="off"></div>
+      </div>
+      <div class="library-foot" id="library-foot" hidden></div>
     </aside>
 
     <section class="chat" aria-label="Conversation">
+      <div class="chat-bar" id="chat-bar" hidden>
+        <h1 id="chat-title"></h1>
+        <button class="quiet" id="chat-share" type="button"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#share"/></svg><span>Share</span></button>
+        <button class="icon-btn" id="chat-more" type="button" aria-label="Chat actions" aria-haspopup="menu" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#dots"/></svg></button>
+      </div>
       <div class="thread" id="thread">
         <div class="thread-inner" id="messages"></div>
       </div>
@@ -49,7 +69,10 @@
           <label class="sr-only" for="question">Your question</label>
           <textarea id="question" rows="1" maxlength="2000" placeholder="Ask about your documents"></textarea>
           <div class="composer-row">
-            <label class="scope"><span class="sr-only">Search in</span><select id="scope"><option value="">All documents</option></select><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#down"/></svg></label>
+            <button class="pill" id="scope" type="button" aria-haspopup="dialog" aria-expanded="false" title="Which documents to ask about"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#library"/></svg><span>All documents</span><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#down"/></svg></button>
+            <button class="pill" id="tools" type="button" aria-haspopup="dialog" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#tools"/></svg><span>Tools</span></button>
+            <button class="pill" id="written" type="button" aria-pressed="true" hidden><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#pen"/></svg><span>Written</span></button>
+            <button class="icon-btn mic" id="mic" type="button" aria-label="Speak your question" title="Speak your question" aria-pressed="false" hidden><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#mic"/></svg></button>
             <button class="btn send" id="send" type="submit" aria-label="Ask"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#send"/></svg></button>
           </div>
         </form>
