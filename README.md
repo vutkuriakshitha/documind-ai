@@ -77,7 +77,18 @@ The web servers keep nothing that another server would need, so capacity grows b
 - One of the three servers was killed in the middle of a run: no visitor got an error.
 - A search in a library of 500 passages takes 8 ms, whether the database holds 500 or 50,000 passages in total. In a library of 7,000 passages, about what a full account holds, it takes 54 ms.
 
-These numbers are for quoted answers. The free live site has a tenth of a CPU core, so it is much slower than this.
+Long documents were measured in a copy of the free live server, with 512 MB of memory and 0.15 of a CPU core. Memory hardly grows with the number of pages, because pages are read one at a time and pictures wait on disk:
+
+| One document | Most memory used | Time on the free live site |
+| --- | --- | --- |
+| 40 pages of text | 145 MB | 1.5 minutes |
+| 400 pages of text | 180 MB | 17 minutes |
+| 40 pages with a large photo on each | 206 MB | 3.5 minutes |
+| 100 scanned pages | 279 MB | about 45 minutes, estimated from 20 pages |
+
+Everybody else can use the site meanwhile. In the copy, another person's 40-page file was ready in 2 minutes while the 100-page scan was being read. The live site accepts 400 pages per file, 100 of them scanned.
+
+The speeds in the first table are for quoted answers. The free live site has only 0.15 of a CPU core, so it is much slower than this.
 
 ## Run it
 
@@ -141,7 +152,7 @@ python -m pytest
 DOCUMIND_TEST_DATABASE_URL=postgresql://user:password@localhost/test python -m pytest   # the same tests on PostgreSQL
 ```
 
-Latest run: **256 passed on PostgreSQL, 254 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
+Latest run: **257 passed on PostgreSQL, 255 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
 
 | File | Covers | Tests |
 | --- | --- | --- |
@@ -154,7 +165,7 @@ Latest run: **256 passed on PostgreSQL, 254 passed on SQLite and 2 skipped becau
 | `test_api.py` | Upload to answer flow, limits, expiry, security headers | 9 |
 | `test_generation.py`, `test_llm.py` | Citations, follow-up queries, optional language models and the fallback | 12 |
 | `test_viewer.py`, `test_ingestion.py` | Every file type, OCR, tables, charts, large pictures, page limits, and where the evidence is on the page | 17 |
-| `test_chats.py`, `test_queue.py`, `test_chunking.py` | Saved and shared chats, two servers sharing one queue, taking turns, passages | 18 |
+| `test_chats.py`, `test_queue.py`, `test_chunking.py` | Saved and shared chats, two servers sharing one queue, taking turns, passages | 19 |
 | `test_frontend.py` | Links, icons, no outside assets, landing page demos match live answers | 108 |
 
 ## Project layout
