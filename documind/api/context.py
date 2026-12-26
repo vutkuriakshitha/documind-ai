@@ -11,6 +11,7 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 
 from ..accounts import Accounts
+from ..awake import KeepAwake
 from ..chats import Chats
 from ..jobs import Worker
 from ..pipeline import DocuMind
@@ -58,6 +59,13 @@ class Site:
     @cached_property
     def worker(self) -> Worker:
         return Worker(self.service)
+
+    @cached_property
+    def keep_awake(self) -> KeepAwake | None:
+        settings = self.service.settings
+        if settings.awake_hours and settings.site_url:
+            return KeepAwake(settings.site_url, settings.awake_hours)
+        return None
 
 
 @dataclass

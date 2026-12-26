@@ -7,7 +7,13 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, options = {}) {
+// What a hosting service answers while it starts the server. Our own errors always have a JSON body.
+const STARTING = [502, 503, 504];
+const WAIT = 4000, TRIES = 20;
+const WAKING = "The server is waking up. Please try again in a minute.";
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function request(path, options = {}, tries = TRIES) {
   let response;
   try {
     response = await fetch(path, options);
@@ -17,6 +23,11 @@ async function request(path, options = {}) {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    if (!body && STARTING.includes(response.status)) {
+      // Reading twice is harmless, so wait for the server. Changes are left for the person to repeat.
+      if (!options.method && tries > 0) return pause(WAIT).then(() => request(path, options, tries - 1));
+      throw new ApiError(WAKING, response.status);
+    }
     const detail = body?.detail;
     const message = typeof detail === "string" ? detail : detail?.message || (response.status === 422 ? "Something in this request isn't valid." : `The server returned an error (${response.status}).`);
     throw new ApiError(message, response.status, body);
@@ -113,6 +124,7 @@ export const api = {
         try { body = JSON.parse(xhr.responseText); } catch { /* an error page from a proxy */ }
         if (body && xhr.status < 300) resolve(body);
         else if (body?.detail?.rejected) resolve({ accepted: [], rejected: body.detail.rejected });
+        else if (!body && STARTING.includes(xhr.status)) reject(new ApiError(WAKING, xhr.status));
         else reject(new ApiError(typeof body?.detail === "string" ? body.detail : `Upload failed (${xhr.status}).`, xhr.status));
       };
       xhr.send(form);

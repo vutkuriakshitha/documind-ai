@@ -10,7 +10,6 @@ from .pipeline import DocuMind
 from .store import LOCAL
 
 log = logging.getLogger(__name__)
-IDLE_CHECK = 900  # seconds; uploads wake the worker at once, so this only catches work left by another server
 HOUSEKEEPING = 1800
 
 
@@ -66,4 +65,4 @@ class Worker:
                 log.exception("Background work failed; trying again shortly")
                 self._wake.wait(10)
                 continue
-            self._wake.wait(IDLE_CHECK)
+            self._wake.wait(self.service.settings.queue_check_minutes * 60)

@@ -33,7 +33,11 @@ def create_app(service: DocuMind | None = None) -> FastAPI:
         site.service.missing_samples()
         site.accounts, site.chats  # creates their tables before the first request  # noqa: B018
         site.worker.start()
+        if site.keep_awake:
+            site.keep_awake.start()
         yield
+        if site.keep_awake:
+            site.keep_awake.stop()
         site.worker.stop()
         site.answering.shutdown(wait=False, cancel_futures=True)
 

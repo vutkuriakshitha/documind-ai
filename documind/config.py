@@ -39,6 +39,14 @@ class Settings(BaseSettings):
     questions_per_minute: int = 30
     client_ip_header: str = "x-forwarded-for"  # set by the proxy in front of the server
 
+    # Free hosting that sleeps without visitors: stay awake during these hours (UTC), for example
+    # 00:30-20:30. Needs the site's public address, which Render sets by itself.
+    awake_hours: str = ""
+    site_url: str = Field(default="", validation_alias=AliasChoices("DOCUMIND_SITE_URL", "RENDER_EXTERNAL_URL", "site_url"))
+    # Uploads start at once. This is how often an idle server also looks for work that another server
+    # left behind. Each look wakes a database that sleeps when idle.
+    queue_check_minutes: float = 15
+
     # Sentence embeddings: a quantised all-MiniLM-L6-v2 that ships with the package.
     embedding_model_dir: Path = PACKAGE_DIR / "models" / "minilm"
     threads: int = 0  # CPU threads for the models; 0 lets the runtime decide

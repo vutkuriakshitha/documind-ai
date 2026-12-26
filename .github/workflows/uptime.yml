@@ -1,0 +1,21 @@
+name: Site check
+
+# Once an hour while the site should be awake (see DOCUMIND_AWAKE_HOURS in render.yaml). The first
+# check of the day also wakes it up. GitHub sends an email when a check fails.
+on:
+  schedule:
+    - cron: "37 0-19 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The site answers
+        run: >-
+          curl --silent --show-error --fail --max-time 90
+          --retry 8 --retry-delay 10 --retry-all-errors
+          https://documind-ai-6uhz.onrender.com/api/health

@@ -13,6 +13,10 @@ services:
         sync: false
       - key: DOCUMIND_CLIENT_IP_HEADER
         value: cf-connecting-ip
+      - key: DOCUMIND_AWAKE_HOURS # UTC, 20 hours a day: 620 of the 750 free hours in a month
+        value: "00:30-20:30"
+      - key: DOCUMIND_QUEUE_CHECK_MINUTES # lets the free database sleep while nobody uses the site
+        value: "60"
       - key: DOCUMIND_TOTAL_STORAGE_MB
         value: "350"
       - key: DOCUMIND_MAX_UPLOAD_MB

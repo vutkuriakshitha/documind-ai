@@ -2,7 +2,7 @@
 
 **Multimodal RAG system for document intelligence.** Upload reports, scans, slides and spreadsheets, ask in plain language, and get answers that link to the exact sentence, table row, chart bar or scanned line they came from.
 
-**Live site: <https://documind-ai-6uhz.onrender.com>** (free hosting, so the first visit after a quiet spell takes about a minute to wake up)
+**Live site: <https://documind-ai-6uhz.onrender.com>** (free hosting: awake from 6 am to 2 am Indian time; at night the first visit takes about a minute to wake it up)
 
 [![Tests](https://github.com/vutkuriakshitha/documind-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/vutkuriakshitha/documind-ai/actions/workflows/tests.yml)
 
@@ -118,7 +118,9 @@ The [API guide](https://documind-ai-6uhz.onrender.com/developers) has examples i
 
 ## Host it for free
 
-[render.yaml](render.yaml) describes the web service for [Render](https://render.com). The database can be any PostgreSQL with the pgvector extension: set `DOCUMIND_DATABASE_URL` and the tables are created on first start. The live site uses the free plan of [Neon](https://neon.com), which is hosted PostgreSQL. Free web services sleep after 15 minutes without visitors, but accounts, files and chats stay in the database.
+[render.yaml](render.yaml) describes the web service for [Render](https://render.com). The database can be any PostgreSQL with the pgvector extension: set `DOCUMIND_DATABASE_URL` and the tables are created on first start. The live site uses the free plan of [Neon](https://neon.com), which is hosted PostgreSQL. Accounts, files and chats stay in the database when the web service restarts.
+
+Free web services sleep after 15 minutes without visitors, and the next visitor waits about a minute or sees a 502 error. So the server visits its own address every 10 minutes during `DOCUMIND_AWAKE_HOURS`, and an [hourly check](.github/workflows/uptime.yml) wakes it in the morning and reports when the site is down. The hours are limited because Render's free plan has 750 hours a month for all services of an account: 20 hours a day use 620.
 
 Answers quote the documents word for word. To have a language model write them instead, still with citations, set `LLM_API_KEY` for any service that speaks the OpenAI format. If the model is busy, the quoted answer is used.
 
