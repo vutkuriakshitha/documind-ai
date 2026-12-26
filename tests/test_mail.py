@@ -27,6 +27,8 @@ class Brevo:
         self.keys.add(request.headers["api-key"])
         if self.answer:
             return self.answer
+        if request.url.path == "/v3/account":
+            return httpx.Response(200, json={"relay": {"enabled": True}})
         if request.url.path == "/v3/senders":
             return httpx.Response(200, json={"senders": [{"email": "old@site.example", "active": False}, {"email": "hello@site.example", "active": True}]})
         assert (request.method, request.url.path) == ("POST", "/v3/smtp/email")
@@ -169,6 +171,20 @@ def test_links_never_use_an_address_from_the_request(tmp_path, monkeypatch):
     app = create_app(DocuMind(make_settings(tmp_path, public_mode=True, brevo_api_key="secret")))
     with TestClient(app):
         assert app.state.site.mailer is None
+
+
+@pytest.mark.parametrize("account, message", [
+    (httpx.Response(200, json={"relay": {"enabled": True}}), "Email is ready, with a sender at site.example"),
+    (httpx.Response(200, json={"relay": {"enabled": False}}), "hasn't switched on"),
+    (httpx.Response(401, json={"message": "Key not found"}), "Email doesn't work: Brevo answered 401"),
+])
+def test_problems_show_up_at_the_start(caplog, account, message):
+    senders = httpx.Response(200, json={"senders": [{"email": "a@site.example", "active": True}]})
+    mailer = Mailer("k", transport=httpx.MockTransport(lambda r: account if r.url.path == "/v3/account" else senders))
+    with caplog.at_level("INFO"):
+        mailer.in_background(mailer.check).result(10)
+    assert message in caplog.text and "a@site" not in caplog.text
+    assert mailer.working == (account.status_code == 200)
 
 
 def test_sending_twice_uses_one_sender_lookup_and_explains_errors():

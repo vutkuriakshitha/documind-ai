@@ -141,12 +141,12 @@ python -m pytest
 DOCUMIND_TEST_DATABASE_URL=postgresql://user:password@localhost/test python -m pytest   # the same tests on PostgreSQL
 ```
 
-Latest run: **245 passed on PostgreSQL, 243 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
+Latest run: **248 passed on PostgreSQL, 246 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
 
 | File | Covers | Tests |
 | --- | --- | --- |
 | `test_answers.py` | End to end answers: right fact, right file, right highlight, honest refusals, follow-ups | 26 |
-| `test_mail.py` | Password reset by email: one use, expiry, no hints about who has an account, failures | 12 |
+| `test_mail.py` | Password reset by email: one use, expiry, no hints about who has an account, failures | 15 |
 | `test_hosting.py` | Staying awake on free hosting | 6 |
 | `test_accounts.py` | Sign-up, log-in, recovery, sessions, API keys, separate workspaces, deletion | 19 |
 | `test_tools.py` | All seven document tools and their sources | 14 |

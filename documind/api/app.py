@@ -35,6 +35,8 @@ def create_app(service: DocuMind | None = None) -> FastAPI:
         site.worker.start()
         if site.keep_awake:
             site.keep_awake.start()
+        if site.mailer:
+            site.mailer.in_background(site.mailer.check)
         yield
         if site.keep_awake:
             site.keep_awake.stop()

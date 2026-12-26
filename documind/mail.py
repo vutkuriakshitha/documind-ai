@@ -38,8 +38,15 @@ class Mailer:
                 job(*args)
             except Exception as exc:
                 self._failed = time.monotonic()
-                log.error("Couldn't send an email: %s", exc)
+                log.error("Email doesn't work: %s", exc)
         return self._queue.submit(run)
+
+    def check(self) -> None:
+        """Find out at start whether the key and the sender work, instead of when the first person needs it."""
+        domain = self._from().partition("@")[2]
+        if self._call("GET", "/account").get("relay", {}).get("enabled") is False:
+            log.warning("Brevo hasn't switched on transactional email for this account yet")
+        log.info("Email is ready, with a sender at %s", domain)
 
     def send(self, to: str, subject: str, text: str, html: str) -> None:
         self._call("POST", "/smtp/email", {
