@@ -6,37 +6,31 @@ source viewer renders as a page or slide.
 
 from __future__ import annotations
 
-import io
 import logging
+from pathlib import Path
 
-from PIL import Image
-
+from . import pictures
 from .base import Element, ParsedDocument, clean_rows, rows_to_markdown
 
 log = logging.getLogger(__name__)
 
 
-def _image_ok(blob: bytes, min_size: int) -> bytes | None:
-    """Return PNG bytes for an image blob if it is large enough to be a real figure."""
-    try:
-        img = Image.open(io.BytesIO(blob))
-        if img.width < min_size or img.height < min_size:
-            return None
-        if img.mode not in ("RGB", "L", "RGBA"):
-            img = img.convert("RGB")
-        buf = io.BytesIO()
-        img.save(buf, format="PNG")
-        return buf.getvalue()
-    except Exception:
-        return None  # unsupported formats such as EMF/WMF
-
-
 class _Builder:
     """Collects elements (for retrieval) and blocks (for display) side by side."""
 
-    def __init__(self) -> None:
+    def __init__(self, min_image_size: int) -> None:
         self.elements: list[Element] = []
         self.blocks: list[dict] = []
+        self.pictures, self.min_image_size = pictures.Pictures(), min_image_size
+
+    def picture(self, blob: bytes) -> Path | None:
+        """Keep an image if it is large enough to be a real figure."""
+        try:
+            found = pictures.from_file(blob, self.min_image_size)
+        except Exception as exc:  # formats such as EMF and WMF can't be read
+            log.debug("Could not read a picture: %s", exc)
+            return None
+        return self.pictures.add(found[0]) if found else None
 
     def block(self, kind: str, text: str = "", page: int | None = None, **extra) -> int:
         self.blocks.append({"id": len(self.blocks), "kind": kind, "text": text, "page": page, **extra})
@@ -50,11 +44,11 @@ class _Builder:
             self.elements.append(Element("table", markdown, page=page, section=section,
                                          metadata={"rows": len(rows), "cols": len(rows[0]), "block": block}))
 
-    def figure(self, png: bytes | None, text: str, page: int | None, section: str | None, chart: dict | None = None) -> None:
+    def figure(self, image: Path | None, text: str, page: int | None, section: str | None, chart: dict | None = None) -> None:
         metadata: dict = {"block": self.block("figure", page=page, chart=chart)}
         if chart and len(chart["series"]) == 1:
             metadata["points"] = [[c, f"{v:g}", None] for c, v in zip(chart["categories"], chart["series"][0]["values"]) if v is not None]
-        self.elements.append(Element("figure", text, page=page, section=section, image_bytes=png, metadata=metadata))
+        self.elements.append(Element("figure", text, page=page, section=section, image=image, metadata=metadata))
 
 
 def parse_docx(path: str, *, min_image_size: int = 120) -> ParsedDocument:
@@ -64,7 +58,7 @@ def parse_docx(path: str, *, min_image_size: int = 120) -> ParsedDocument:
     from docx.text.paragraph import Paragraph
 
     document = docx.Document(path)
-    out = _Builder()
+    out = _Builder(min_image_size)
     section: str | None = None
     buf: list[str] = []
     title = document.core_properties.title or None
@@ -84,10 +78,10 @@ def parse_docx(path: str, *, min_image_size: int = 120) -> ParsedDocument:
                 rid = blip.get(qn("r:embed"))
                 part = document.part.related_parts.get(rid) if rid else None
                 if part is not None and getattr(part, "content_type", "").startswith("image/"):
-                    png = _image_ok(part.blob, min_image_size)
-                    if png:
+                    image = out.picture(part.blob)
+                    if image:
                         flush()
-                        out.figure(png, "", None, section)
+                        out.figure(image, "", None, section)
             if not text:
                 continue
             if style.startswith(("heading", "title")):
@@ -118,7 +112,7 @@ def parse_docx(path: str, *, min_image_size: int = 120) -> ParsedDocument:
                 rows.append(cells)
             out.table(rows, None, section)
     flush()
-    return ParsedDocument(out.elements, title=title, blocks=out.blocks)
+    return ParsedDocument(out.elements, title=title, blocks=out.blocks, pictures=out.pictures)
 
 
 def _chart_data(chart) -> tuple[str, dict]:
@@ -141,7 +135,7 @@ def parse_pptx(path: str, *, min_image_size: int = 120) -> ParsedDocument:
     from pptx.enum.shapes import MSO_SHAPE_TYPE
 
     prs = Presentation(path)
-    out = _Builder()
+    out = _Builder(min_image_size)
 
     for sno, slide in enumerate(prs.slides, start=1):
         title_shape = slide.shapes.title
@@ -158,11 +152,11 @@ def parse_pptx(path: str, *, min_image_size: int = 120) -> ParsedDocument:
                     out.table([[cell.text for cell in row.cells] for row in shape.table.rows], sno, section)
                 elif shape.shape_type == MSO_SHAPE_TYPE.PICTURE:
                     try:
-                        png = _image_ok(shape.image.blob, min_image_size)
+                        image = out.picture(shape.image.blob)
                     except Exception:
-                        png = None
-                    if png:
-                        out.figure(png, "", sno, section)
+                        image = None  # linked, not embedded
+                    if image:
+                        out.figure(image, "", sno, section)
                 elif getattr(shape, "has_chart", False) and shape.has_chart:
                     text, data = _chart_data(shape.chart)
                     out.figure(None, text, sno, section, chart=data)
@@ -185,4 +179,5 @@ def parse_pptx(path: str, *, min_image_size: int = 120) -> ParsedDocument:
                 texts.append(f"Speaker notes: {notes}")
         if texts:  # slide text comes before the slide's tables and figures
             out.elements.insert(first_element, Element("text", "\n\n".join(texts), page=sno, section=section))
-    return ParsedDocument(out.elements, num_pages=len(prs.slides), title=prs.core_properties.title or None, blocks=out.blocks)
+    return ParsedDocument(out.elements, num_pages=len(prs.slides), title=prs.core_properties.title or None,
+                          blocks=out.blocks, pictures=out.pictures)

@@ -16,14 +16,16 @@ from pathlib import Path
 
 import numpy as np
 import pymupdf as fitz
-from PIL import Image, ImageOps
+from PIL import Image
 
 from .chunking import split_sentences
 from .ingestion.base import markdown_rows
-from .ingestion.pdf import TEXT_FLAGS
+from .ingestion.pdf import TEXT_FLAGS, too_heavy
+from .ingestion.pictures import open_picture
 from .store import ChunkRecord
 from .words import tokenize
 
+ORIENTATION = 0x0112  # the EXIF tag that says how a camera was held
 PAGE_WIDTH = 1240  # pixels; sharp on high-density screens at the viewer's size
 Box = list[float]  # x0, y0, x1, y1 as fractions of the page
 
@@ -40,7 +42,7 @@ def layout_json(ocr_words: dict[int, list[list]], blocks: list[dict]) -> bytes:
     return json.dumps({"words": ocr_words, "blocks": blocks}, ensure_ascii=True, default=str).encode()
 
 
-@lru_cache(maxsize=32)
+@lru_cache(maxsize=4)  # a long scan takes 25 MB
 def load_layout(path: Path) -> dict:
     """`path` is new for every processing run, so the cache never goes stale."""
     return json.loads(path.read_text(encoding="utf-8"))
@@ -55,11 +57,14 @@ def render_page(source: Path, kind: str, page: int) -> bytes:
                 if not 1 <= page <= doc.page_count:
                     raise PageNotFound(page)
                 p = doc[page - 1]
+                if too_heavy(p):
+                    raise PageNotFound(page)
                 zoom = min(PAGE_WIDTH / p.rect.width, 2200 / p.rect.height)
                 pix = p.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
                 img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            fitz.TOOLS.store_shrink(100)
         elif kind == "image" and page == 1:
-            img = ImageOps.exif_transpose(Image.open(source)).convert("RGB")
+            img = open_picture(source, 2200).convert("RGB")
             img.thumbnail((PAGE_WIDTH * 1.3, 2200))
         else:
             raise PageNotFound(page)
@@ -76,8 +81,9 @@ def page_sizes(source: str, kind: str) -> list[tuple[float, float]]:
             return [(round(p.rect.width, 1), round(p.rect.height, 1)) for p in doc]
     if kind == "image":
         with Image.open(source) as img:
-            size = ImageOps.exif_transpose(img).size
-        return [(float(size[0]), float(size[1]))]
+            sideways = img.getexif().get(ORIENTATION, 1) >= 5
+            width, height = reversed(img.size) if sideways else img.size
+        return [(float(width), float(height))]
     return []
 
 

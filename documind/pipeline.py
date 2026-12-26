@@ -62,6 +62,10 @@ class LimitReached(ValueError):
     """A public-hosting limit was hit."""
 
 
+class Withdrawn(Exception):
+    """The document was deleted, or sent back to the queue, while it was being read."""
+
+
 @dataclass
 class Library:
     store: Store
@@ -86,7 +90,6 @@ class DocuMind:
         self.generator = Generator(self.embedder, s)
         self._answers: OrderedDict[str, list[dict]] = OrderedDict()
         self._answers_lock = threading.Lock()
-        self._processing = threading.Lock()  # one document at a time keeps memory use predictable
         for library in (self.shared, self.own):
             library.store.requeue_outdated(self.embedder.name)
 
@@ -117,7 +120,8 @@ class DocuMind:
                 raise LimitReached(f"You can keep up to {max_docs} documents. Remove one to add another.")
             if max_bytes and used["bytes"] + len(data) > max_bytes:
                 raise LimitReached(f"This file doesn't fit in your {max_bytes // 1048576} MB of storage. Remove a document to make room.")
-        if self.settings.total_storage_mb and store.total_bytes() + len(data) > self.settings.total_storage_mb * 1048576:
+        room = self.settings.total_storage_mb * 1048576
+        if room and files.total_bytes() + store.passage_bytes() + len(data) > room:
             raise LimitReached("DocuMind's storage is full at the moment. Please try again later.")
         key = f"uploads/{doc_id}{Path(filename).suffix.lower()}"
         files.save(key, data)
@@ -134,17 +138,17 @@ class DocuMind:
                 return
             last.update(stage=stage, at=now)
             start, end = STAGES[stage]
-            store.report_progress(doc_id, stage, round(start + (end - start) * (done / total if total else 1.0), 3), detail)
+            if not store.report_progress(doc_id, stage, round(start + (end - start) * (done / total if total else 1.0), 3), detail):
+                raise Withdrawn(doc_id)
         return report
 
     def process_next(self) -> bool:
         """Process the next waiting document. False when there is none."""
-        with self._processing:
-            for library in (self.shared, self.own):
-                doc = library.store.claim_next()
-                if doc:
-                    self._process(library, doc)
-                    return True
+        for library in (self.shared, self.own):
+            doc = library.store.claim_next()
+            if doc:
+                self._process(library, doc)
+                return True
         return False
 
     def process(self, doc_id: str) -> dict | None:
@@ -159,11 +163,11 @@ class DocuMind:
     def _process(self, library: Library, doc: dict) -> None:
         """Parse, enrich, chunk and index a stored document."""
         s, store, files, doc_id, started = self.settings, library.store, library.files, doc["id"], time.time()
-        report = self._reporter(store, doc_id)
+        report, parsed = self._reporter(store, doc_id), None
         try:
             parsed = parse_document(files.path(doc["stored_path"]), enable_ocr=s.enable_ocr, ocr_backend=s.ocr_backend,
                                     min_text_chars=s.min_text_chars_for_digital_page, min_image_size=s.min_image_size,
-                                    max_pages=s.max_pages, progress=report)
+                                    max_pages=s.max_pages, max_scans=s.max_ocr_per_doc, progress=report)
             figures = self._enrich_figures(doc_id, files, parsed.elements, parsed.warnings, report)
             chunks = chunk_elements([e for e in parsed.elements if e.text.strip()], s.chunk_size, s.chunk_overlap)
             title = parsed.title or Path(doc["filename"]).stem.replace("_", " ").replace("-", " ").strip().capitalize()
@@ -187,9 +191,15 @@ class DocuMind:
             if not store.finish_document(doc_id, rows, embeddings, self.embedder.name, title=title, num_pages=parsed.num_pages,
                                          stats=stats, warnings=parsed.warnings):
                 self._remove_files(library, doc)  # deleted while it was being processed
+        except Withdrawn:
+            if store.get_document(doc_id) is None:
+                self._remove_files(library, doc)
         except Exception as exc:
             log.exception("Processing failed for document %s", doc_id)
             store.update_document(doc_id, status="failed", error=_friendly_error(exc))
+        finally:
+            if parsed:
+                parsed.pictures.close()
 
     def _enrich_figures(self, doc_id: str, files: Files, elements: list[Element], warnings: list[str], report: Progress) -> dict[int, str]:
         """OCR each figure, describe it with the vision model when available, and save its image.
@@ -202,17 +212,17 @@ class DocuMind:
             report("extract", done, len(figures), f"Figure {done + 1} of {len(figures)}")
             context = next((e.text for e in reversed(elements[:i]) if e.type == "text" and e.text.strip()), "")
             parts = [el.text.strip()] if el.text.strip() else []
-            if el.image_bytes:
-                paths[i] = f"figures/{doc_id}/figure_{i}.png"
-                files.save(paths[i], el.image_bytes)
+            if el.image:
+                paths[i] = f"figures/{doc_id}/figure_{i}{el.image.suffix}"
+                files.save(paths[i], el.image.read_bytes())
                 if vision_on and done < s.max_figures_captioned_per_doc:
-                    caption = caption_figure(el.image_bytes, s.llm_model, context)
+                    caption = caption_figure(el.image, s.llm_model, context)
                     if caption:
                         parts.insert(0, f"Figure description: {caption}")
                         el.metadata["captioned_by"] = "vision model"
-                if s.enable_ocr and not el.metadata.pop("skip_ocr", False):
+                if s.enable_ocr and not el.metadata.pop("skip_ocr", False) and done < s.max_ocr_per_doc:
                     try:
-                        read = ocr_image(el.image_bytes, backend=s.ocr_backend, sparse=True)
+                        read = ocr_image(el.image, backend=s.ocr_backend, sparse=True)
                         if read.text.strip():
                             points = read_chart_values(read.words)
                             if points:
@@ -456,6 +466,8 @@ class DocuMind:
             "ocr": s.enable_ocr,
             "public_mode": s.public_mode,
             "max_upload_mb": s.max_upload_mb,
+            "max_pages": s.max_pages,
+            "max_scanned_pages": min(s.max_ocr_per_doc, s.max_pages),
             "upload_ttl_hours": s.upload_ttl_hours if s.public_mode else None,
         }
 

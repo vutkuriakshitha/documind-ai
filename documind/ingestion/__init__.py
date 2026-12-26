@@ -38,14 +38,15 @@ def file_kind(filename: str) -> str:
 
 
 def parse_document(path: str | Path, *, enable_ocr: bool = True, ocr_backend: str = "auto", min_text_chars: int = 40,
-                   min_image_size: int = 120, max_pages: int = 0, progress: Progress = no_progress) -> ParsedDocument:
+                   min_image_size: int = 120, max_pages: int = 0, max_scans: int = 0,
+                   progress: Progress = no_progress) -> ParsedDocument:
     path = str(path)
     kind = file_kind(path)
     if kind == "pdf":
         from .pdf import parse_pdf
 
         return parse_pdf(path, enable_ocr=enable_ocr, ocr_backend=ocr_backend, min_text_chars=min_text_chars,
-                         min_image_size=min_image_size, max_pages=max_pages, progress=progress)
+                         min_image_size=min_image_size, max_pages=max_pages, max_scans=max_scans, progress=progress)
     progress("read", 0, 1, "Running OCR" if kind == "image" and enable_ocr else "")
     if kind == "docx":
         from .office import parse_docx

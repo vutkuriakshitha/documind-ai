@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     max_docs_per_visitor: int = 5
     max_docs_per_account: int = 60
     account_storage_mb: int = 50
-    total_storage_mb: int = 0  # stop accepting uploads when all files together reach this; 0 means no limit
+    total_storage_mb: int = 0  # stop accepting uploads when all files and passages together take this much; 0 means no limit
     uploads_per_hour: int = 30
     questions_per_minute: int = 30
     client_ip_header: str = "x-forwarded-for"  # set by the proxy in front of the server
@@ -86,7 +86,11 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 8000
 
     max_upload_mb: int = 50
-    max_pages: int = 400
+    # Each person's documents are read one after another, so a long scan holds up only its owner until
+    # this many people have one at the same time. Every extra one can need 100 MB of memory.
+    documents_at_once: int = 2
+    max_pages: int = 400  # the rest of a longer PDF is left out
+    max_ocr_per_doc: int = 400  # scanned pages read with OCR, and the same number of figures; OCR is the slow part
 
     @property
     def database(self) -> str | Path:

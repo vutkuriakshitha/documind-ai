@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import logging
+from pathlib import Path
 
 from PIL import Image
 
@@ -21,8 +22,8 @@ FIGURE_PROMPT = (
 )
 
 
-def _to_png_b64(image_bytes: bytes, max_side: int = 1568) -> str:
-    img = Image.open(io.BytesIO(image_bytes))
+def _to_png_b64(image: Path, max_side: int = 1568) -> str:
+    img = Image.open(image)
     if img.mode not in ("RGB", "L"):
         img = img.convert("RGB")
     if max(img.size) > max_side:
@@ -32,7 +33,7 @@ def _to_png_b64(image_bytes: bytes, max_side: int = 1568) -> str:
     return base64.standard_b64encode(buf.getvalue()).decode()
 
 
-def caption_figure(image_bytes: bytes, model: str, context: str | None = None) -> str | None:
+def caption_figure(image: Path, model: str, context: str | None = None) -> str | None:
     """Return a text description of the image, or None if vision is unavailable or fails."""
     client = get_client()
     if client is None:
@@ -49,7 +50,7 @@ def caption_figure(image_bytes: bytes, model: str, context: str | None = None) -
                     "content": [
                         {
                             "type": "image",
-                            "source": {"type": "base64", "media_type": "image/png", "data": _to_png_b64(image_bytes)},
+                            "source": {"type": "base64", "media_type": "image/png", "data": _to_png_b64(image)},
                         },
                         {"type": "text", "text": FIGURE_PROMPT.format(context=ctx)},
                     ],

@@ -19,6 +19,7 @@ SAMPLES = "samples"  # read-only library shared with every visitor
 
 LEASE = 300  # seconds a server may go without reporting progress before another one takes over its document
 MAX_ATTEMPTS = 3
+PASSAGE_BYTES = 4096
 
 CHUNK_COLUMNS = "id, doc_id, idx, type, text, page, section, metadata, figure_path"
 SCHEMA = """
@@ -151,9 +152,10 @@ class Store:
         with self.db.tx() as t:
             self._update(t, doc_id, fields)
 
-    def report_progress(self, doc_id: str, stage: str, progress: float, detail: str) -> None:
-        self.db.run("UPDATE documents SET stage=?, progress=?, detail=?, lease_until=? WHERE id=? AND status='processing'",
-                    (stage, progress, detail, time.time() + LEASE, doc_id))
+    def report_progress(self, doc_id: str, stage: str, progress: float, detail: str) -> bool:
+        """Also renews the lease. False when the document was deleted or sent back to the queue."""
+        return bool(self.db.run("UPDATE documents SET stage=?, progress=?, detail=?, lease_until=? WHERE id=? AND status='processing'",
+                                (stage, progress, detail, time.time() + LEASE, doc_id)))
 
     @staticmethod
     def _document(row: dict) -> dict:
@@ -180,8 +182,9 @@ class Store:
                           " FROM documents WHERE workspace=?", (workspace,))
         return {k: int(v) for k, v in row.items()}
 
-    def total_bytes(self) -> int:
-        return int(self.db.value("SELECT COALESCE(SUM(size_bytes), 0) AS n FROM documents"))
+    def passage_bytes(self) -> int:
+        """About how much room all passages take, with their vectors, word counts and indexes."""
+        return PASSAGE_BYTES * int(self.db.value("SELECT COALESCE(SUM(num_chunks), 0) AS n FROM documents"))
 
     def delete_document(self, doc_id: str) -> dict | None:
         doc = self.get_document(doc_id)
@@ -212,17 +215,19 @@ class Store:
     def claim_next(self) -> dict | None:
         """Take the next document to process. Any number of servers can call this at the same time.
 
-        Workspaces take turns: whoever had the fewest files processed in the last ten minutes goes
-        first, so one person's large batch doesn't hold up everybody else. A document whose server
-        stopped halfway is picked up again once its lease runs out."""
+        Workspaces take turns, so that one person's large batch or long scan doesn't hold up everybody
+        else: a workspace has one document read at a time, and whoever had the fewest processed in the
+        last ten minutes goes first. A document whose server stopped halfway is picked up again once
+        its lease runs out."""
         now = time.time()
         waiting = "(status='queued' OR (status='processing' AND lease_until < ?))"
+        busy = "EXISTS (SELECT 1 FROM documents b WHERE b.workspace = d.workspace AND b.status='processing' AND b.lease_until >= ?)"
         for _ in range(5):  # another server may take the same document first
             with self.db.tx() as t:
                 row = t.one(
-                    f"SELECT id, attempts FROM documents d WHERE {waiting} ORDER BY"
+                    f"SELECT id, attempts FROM documents d WHERE {waiting} AND NOT {busy} ORDER BY"
                     " (SELECT COUNT(*) FROM documents r WHERE r.workspace = d.workspace AND r.status IN ('ready', 'failed') AND r.updated_at > ?),"
-                    " created_at, id LIMIT 1", (now, now - 600))
+                    " created_at, id LIMIT 1", (now, now, now - 600))
                 if row is None:
                     return None
                 if row["attempts"] >= MAX_ATTEMPTS:

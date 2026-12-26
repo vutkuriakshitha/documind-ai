@@ -20,8 +20,10 @@ services:
       - key: DOCUMIND_QUEUE_CHECK_MINUTES # lets the free database sleep while nobody uses the site
         value: "60"
       - key: DOCUMIND_TOTAL_STORAGE_MB
-        value: "350"
+        value: "600"
       - key: DOCUMIND_MAX_UPLOAD_MB
         value: "15"
-      - key: DOCUMIND_MAX_PAGES
-        value: "40"
+      - key: DOCUMIND_MAX_PAGES # a text page takes about 1 second on the free plan
+        value: "400"
+      - key: DOCUMIND_MAX_OCR_PER_DOC # a scanned page takes about 11 seconds there
+        value: "100"

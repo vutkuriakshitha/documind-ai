@@ -11,6 +11,10 @@ setBusy(false);
 const [health] = await Promise.all([api.health().catch(() => null), refresh(), loadAccount()]);
 state.health = health;
 $("#file").accept = (health?.supported_extensions || []).join(",");
+if (health) {
+  $("#drop small").textContent = `Up to ${health.max_upload_mb} MB and ${health.max_pages} pages each`;
+  $("#dropping small").textContent += `. Up to ${health.max_pages} pages, or ${health.max_scanned_pages} scanned ones`;
+}
 offerWrittenAnswers();
 loadChats();
 

@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Literal
+
+from .pictures import Pictures
 
 ElementType = Literal["text", "table", "figure", "ocr"]
 
@@ -30,7 +33,7 @@ class Element:
     text: str
     page: int | None = None
     section: str | None = None
-    image_bytes: bytes | None = None  # for figures: the image itself (PNG)
+    image: Path | None = None  # for figures: the picture, a file in ParsedDocument.pictures
     metadata: dict = field(default_factory=dict)
 
 
@@ -44,6 +47,7 @@ class ParsedDocument:
     ocr_words: dict[int, list[list]] = field(default_factory=dict)
     # Flowing layout for DOCX, PPTX and text files, which have no fixed page image.
     blocks: list[dict] = field(default_factory=list)
+    pictures: Pictures = field(default_factory=Pictures)
 
 
 def clean_rows(rows: list[list[str | None]]) -> list[list[str]]:

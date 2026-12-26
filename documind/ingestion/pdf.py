@@ -3,22 +3,28 @@ scanned pages. Positions are kept so the source viewer can highlight exact passa
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import statistics
+import threading
 
 import pymupdf as fitz
+from PIL import Image
 
+from . import pictures
 from .base import Element, ParsedDocument, Progress, clean_rows, no_progress, rows_to_markdown
 from .charts import describe_chart, read_chart_values
-from .ocr import ocr_image
+from .ocr import MAX_SIDE, ocr_image
 
 log = logging.getLogger(__name__)
 if hasattr(fitz, "no_recommend_layout"):
     fitz.no_recommend_layout()  # otherwise the first table search prints an advert for an add-on
 
 SCAN_DPI = 200
+MAX_UNPACKED = 120 * 1024 * 1024  # bytes that one picture may need
 TEXT_FLAGS = fitz.TEXTFLAGS_TEXT & ~fitz.TEXT_PRESERVE_LIGATURES  # "ﬁ" becomes "fi", so words match
+_layout_lock = threading.Lock()  # PyMuPDF's table search keeps its state in global variables
 MAX_DRAWINGS = 4000  # pages with more vector paths than this are maps or CAD; skip chart detection
 
 
@@ -119,7 +125,7 @@ def _find_vector_figures(page: fitz.Page, taken: list[fitz.Rect], min_pt: float 
 
 
 def parse_pdf(path: str, *, enable_ocr: bool = True, ocr_backend: str = "auto", min_text_chars: int = 40,
-              min_image_size: int = 120, max_pages: int = 0, progress: Progress = no_progress) -> ParsedDocument:
+              min_image_size: int = 120, max_pages: int = 0, max_scans: int = 0, progress: Progress = no_progress) -> ParsedDocument:
     doc = fitz.open(path)
     if doc.needs_pass:
         raise ValueError("This PDF is password protected")
@@ -131,14 +137,23 @@ def parse_pdf(path: str, *, enable_ocr: bool = True, ocr_backend: str = "auto", 
     running = _running_lines(doc, total)
 
     section: str | None = None
+    scans, seen = 0, set()
     for pno in range(1, total + 1):
         page = doc[pno - 1]
         scanned = len(page.get_text("text").strip()) < min_text_chars
-        progress("read", pno - 1, total, f"Page {pno} of {total}" + (" (scan, running OCR)" if scanned and enable_ocr else ""))
+        scans += scanned
+        skipped = scanned and enable_ocr and 0 < max_scans < scans
+        progress("read", pno - 1, total, f"Page {pno} of {total}" + (" (scan, running OCR)" if scanned and enable_ocr and not skipped else ""))
+        if skipped:
+            continue
         if scanned:
             section = _parse_scanned_page(page, pno, section, result, enable_ocr, ocr_backend)
         else:
-            section = _parse_digital_page(doc, page, pno, section, result, body_size, running, min_image_size)
+            with _layout_lock:
+                section = _parse_digital_page(page, pno, section, result, body_size, running, min_image_size, seen)
+        fitz.TOOLS.store_shrink(100)  # MuPDF would keep up to 256 MB of unpacked pictures
+    if enable_ocr and 0 < max_scans < scans:
+        result.warnings.append(f"Only the first {max_scans} of {scans} scanned pages were read")
     progress("read", total, total, "")
     doc.close()
     return result
@@ -148,8 +163,12 @@ def _parse_scanned_page(page, pno, section, result: ParsedDocument, enable_ocr: 
     if not enable_ocr:
         result.warnings.append(f"Page {pno}: looks scanned but OCR is disabled")
         return section
-    pix = page.get_pixmap(dpi=SCAN_DPI, colorspace=fitz.csGRAY)
-    read = ocr_image(pix.tobytes("png"), backend=backend)
+    if too_heavy(page):
+        result.warnings.append(f"Page {pno}: the scan is too large to read")
+        return section
+    zoom = min(SCAN_DPI / 72, MAX_SIDE / max(page.rect.width, page.rect.height))
+    pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), colorspace=fitz.csGRAY)
+    read = ocr_image(Image.frombytes("L", (pix.width, pix.height), pix.samples), backend=backend)
     if not read.text.strip():
         result.warnings.append(f"Page {pno}: no text found (blank or unreadable scan)")
         return section
@@ -181,8 +200,42 @@ def _reading_order(page: fitz.Page, rects: list[fitz.Rect]):
     return key
 
 
-def _parse_digital_page(doc, page, pno, section, result: ParsedDocument, body_size: float, running: set[str],
-                        min_image_size: int) -> str | None:
+def too_heavy(page: fitz.Page) -> bool:
+    """Whether a picture on the page would need too much memory. A JPEG can be unpacked at the size
+    that is needed; everything else is unpacked at full size first."""
+    for _, _, width, height, bits, colors, _, _, packing, *_ in page.get_images(full=True):
+        channels = 1 if "Gray" in colors or colors == "Indexed" else 3
+        if packing != "DCTDecode" and width * height * channels * (bits or 8) / 8 > MAX_UNPACKED:
+            return True
+    return False
+
+
+def _placed_pictures(page, pno: int, result: ParsedDocument, min_size: int, seen: set[bytes]):
+    """Pictures on a page with a text layer, and their boxes. One that was on an earlier page, such as
+    a logo, is left out."""
+    if too_heavy(page):
+        result.warnings.append(f"Page {pno}: a very large picture was left out")
+        return
+    for block in page.get_text("dict", flags=fitz.TEXT_PRESERVE_IMAGES)["blocks"]:
+        if block["type"] != 1 or min(block["width"], block["height"]) < min_size:
+            continue
+        rect = fitz.Rect(block["bbox"])
+        if _overlap(page.rect, rect) > 0.85:
+            continue  # a background, or a scan whose text was already recognised by another program
+        digest = hashlib.sha256(block["image"]).digest()
+        if digest in seen:
+            continue
+        seen.add(digest)
+        try:
+            data, width, height = pictures.from_file(block["image"])
+        except Exception as exc:
+            log.debug("Could not read a picture on page %s: %s", pno, exc)
+            continue
+        yield rect, data, width, height
+
+
+def _parse_digital_page(page, pno, section, result: ParsedDocument, body_size: float, running: set[str],
+                        min_image_size: int, seen: set[bytes]) -> str | None:
     # Each item is (box, kind, payload); sorted afterwards into reading order.
     items: list[tuple[fitz.Rect, str, object]] = []
     taken: list[fitz.Rect] = []  # areas whose text belongs to a table or figure
@@ -191,24 +244,8 @@ def _parse_digital_page(doc, page, pno, section, result: ParsedDocument, body_si
         taken.append(rect)
         items.append((rect, "table", (markdown, meta)))
 
-    for info in page.get_images(full=True):
-        xref = info[0]
-        try:
-            pix = fitz.Pixmap(doc, xref)
-            if pix.width < min_image_size or pix.height < min_image_size:
-                continue
-            if pix.n - pix.alpha >= 4:  # CMYK -> RGB
-                pix = fitz.Pixmap(fitz.csRGB, pix)
-            png = pix.tobytes("png")
-        except Exception as exc:
-            log.debug("Could not extract image %s on page %s: %s", xref, pno, exc)
-            continue
-        rects = page.get_image_rects(xref)
-        meta = {"width": pix.width, "height": pix.height}
-        if rects:
-            meta["bbox"] = _fraction(rects[0], page)
-        below = fitz.Rect(page.rect.x0, page.rect.y1, page.rect.x1, page.rect.y1)
-        items.append((rects[0] if rects else below, "figure", (png, "", meta)))
+    for rect, data, width, height in _placed_pictures(page, pno, result, min_image_size, seen):
+        items.append((rect, "figure", (data, "", {"width": width, "height": height, "bbox": _fraction(rect, page)})))
 
     for rect in _find_vector_figures(page, taken):
         words = [[(x0 - rect.x0) / rect.width, (y0 - rect.y0) / rect.height, (x1 - rect.x0) / rect.width, (y1 - rect.y0) / rect.height, text]
@@ -216,7 +253,8 @@ def _parse_digital_page(doc, page, pno, section, result: ParsedDocument, body_si
         labels = " ".join(w[4] for w in words)
         points = read_chart_values(words)
         parts = [describe_chart(points), f"Text found in figure: {labels}" if labels else ""]
-        pix = page.get_pixmap(clip=rect, dpi=160)
+        zoom = min(160 / 72, pictures.MAX_SIDE / max(rect.width, rect.height))
+        pix = page.get_pixmap(clip=rect, matrix=fitz.Matrix(zoom, zoom))
         taken.append(rect)
         items.append((rect, "figure", (pix.tobytes("png"), "\n".join(p for p in parts if p),
                                           {"width": pix.width, "height": pix.height, "bbox": _fraction(rect, page), "points": points, "skip_ocr": True})))
@@ -264,7 +302,7 @@ def _parse_digital_page(doc, page, pno, section, result: ParsedDocument, body_si
             result.elements.append(Element("table", payload[0], page=pno, section=section, metadata=payload[1]))
         else:
             flush()
-            png, text, meta = payload
-            result.elements.append(Element("figure", text, page=pno, section=section, image_bytes=png, metadata=meta))
+            data, text, meta = payload
+            result.elements.append(Element("figure", text, page=pno, section=section, image=result.pictures.add(data), metadata=meta))
     flush()
     return section

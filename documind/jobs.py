@@ -32,38 +32,39 @@ def clean_up(service: DocuMind) -> None:
 
 
 class Worker:
-    """One thread that empties the queue. The queue itself is in the database, so documents survive
-    a restart and several servers can work through it together."""
+    """Threads that empty the queue. The queue itself is in the database, so documents survive a
+    restart and several servers can work through it together."""
 
     def __init__(self, service: DocuMind):
-        self.service = service
-        self._wake, self._stopping = threading.Event(), False
-        self._thread = threading.Thread(target=self._run, name="worker", daemon=True)
+        self.service, self._stopping = service, False
+        self._wakes = [threading.Event() for _ in range(service.settings.documents_at_once)]
 
     def start(self) -> None:
-        self._thread.start()
+        for number, wake in enumerate(self._wakes):
+            threading.Thread(target=self._run, args=(wake, number == 0), name=f"worker-{number + 1}", daemon=True).start()
 
     def wake(self) -> None:
-        self._wake.set()
+        for wake in self._wakes:
+            wake.set()
 
     def stop(self) -> None:
         self._stopping = True
-        self._wake.set()
+        self.wake()
 
-    def _run(self) -> None:
+    def _run(self, wake: threading.Event, cleans: bool) -> None:
         cleaned = 0.0
         while not self._stopping:
-            self._wake.clear()
+            wake.clear()
             try:
                 while not self._stopping and self.service.process_next():
                     pass
-                if time.monotonic() - cleaned > HOUSEKEEPING or not cleaned:
+                if cleans and (time.monotonic() - cleaned > HOUSEKEEPING or not cleaned):
                     cleaned = time.monotonic()
                     clean_up(self.service)
             except Exception:
                 if self._stopping:
                     return
                 log.exception("Background work failed; trying again shortly")
-                self._wake.wait(10)
+                wake.wait(10)
                 continue
-            self._wake.wait(self.service.settings.queue_check_minutes * 60)
+            wake.wait(self.service.settings.queue_check_minutes * 60)

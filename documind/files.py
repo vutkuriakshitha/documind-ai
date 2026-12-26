@@ -91,6 +91,12 @@ class Files:
                 if self.shared:
                     self.shared.run("DELETE FROM files WHERE key=?", (key,))
 
+    def total_bytes(self) -> int:
+        """Size of everything that is stored for good: uploads, figures and layouts."""
+        if self.shared:
+            return int(self.shared.value("SELECT COALESCE(SUM(size), 0) AS n FROM files"))
+        return sum(p.stat().st_size for folder in ("uploads", "figures", "layouts") for p in (self.root / folder).rglob("*") if p.is_file())
+
     def trim(self) -> int:
         """Drop the least recently used files when the local cache is over its limit."""
         if not self.shared or not self._trimming.acquire(blocking=False):

@@ -1,9 +1,10 @@
 import threading
 
+import pymupdf
 import pytest
 
 from documind import store as store_module
-from documind.pipeline import DocuMind
+from documind.pipeline import DocuMind, LimitReached
 from documind.store import MAX_ATTEMPTS, Store
 from tests.conftest import fresh_database, make_settings
 
@@ -29,8 +30,17 @@ def test_workspaces_take_turns(store):
     assert order[:2] == [batch[0], single] and order[2:] == batch[1:]
 
 
+def test_a_long_document_holds_up_only_its_owner(store):
+    long_scan, next_one = add(store, "owner", "long"), add(store, "owner", "next")
+    assert store.claim_next()["id"] == long_scan
+    other = add(store, "other", "short")
+    assert store.claim_next()["id"] == other and store.claim_next() is None
+    store.update_document(long_scan, status="ready")
+    assert store.claim_next()["id"] == next_one
+
+
 def test_two_servers_never_take_the_same_document(store):
-    ids = {add(store, f"w{i % 3}", f"d{i}") for i in range(24)}
+    ids = {add(store, f"w{i}", f"d{i}") for i in range(24)}
     taken, lock = [], threading.Lock()
 
     def server():
@@ -69,6 +79,21 @@ def test_a_document_deleted_while_it_is_read_leaves_nothing_behind(tmp_path, mon
     dm.close()
 
 
+def test_reading_stops_when_the_document_is_deleted(tmp_path, monkeypatch):
+    dm = DocuMind(make_settings(tmp_path))
+    with pymupdf.open() as pdf:
+        for n in range(30):
+            pdf.new_page().insert_text((72, 72), f"Page {n + 1} describes the thirty steps of the plan in detail.")
+        doc = dm.add_file("plan.pdf", pdf.tobytes())
+    pages, monotonic = [], iter(range(1000))
+    monkeypatch.setattr("documind.pipeline.time.monotonic", lambda: next(monotonic))  # every page reports its progress
+    monkeypatch.setattr("documind.ingestion.pdf._parse_digital_page", lambda page, pno, *_: pages.append(pno) or (pno == 3 and dm.delete(doc["id"]) and None))
+    assert dm.process_next()
+    assert pages == [1, 2, 3] and dm.store.list_documents() == []
+    assert [p for p in tmp_path.rglob("*") if doc["id"] in str(p) and p.is_file()] == []
+    dm.close()
+
+
 def test_another_server_can_open_every_file(tmp_path, samples_dir):
     """With PostgreSQL, servers share documents and files. Each has its own local folder."""
     url = fresh_database()
@@ -85,3 +110,16 @@ def test_another_server_can_open_every_file(tmp_path, samples_dir):
     two.files.cache_mb = 0
     assert two.files.trim() == 0  # recently used files are left alone
     one.close(), two.close()
+
+
+def test_uploads_stop_when_the_storage_is_full(tmp_path):
+    """Passages count too: a short file full of text takes more room as passages than as a file."""
+    dm = DocuMind(make_settings(tmp_path, total_storage_mb=1))
+    doc = dm.add_file("first.txt", b"Water boils at 100 degrees Celsius at sea level.")
+    assert dm.process(doc["id"])["status"] == "ready"
+    dm.store.update_document(doc["id"], num_chunks=300)  # more than 1 MB
+    with pytest.raises(LimitReached, match="storage is full"):
+        dm.add_file("second.txt", b"Ice melts at 0 degrees Celsius.")
+    dm.delete(doc["id"])
+    assert dm.add_file("second.txt", b"Ice melts at 0 degrees Celsius.")["status"] == "queued"
+    dm.close()

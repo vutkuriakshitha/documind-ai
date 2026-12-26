@@ -6,10 +6,9 @@ import csv
 import io
 import re
 
-from PIL import Image, ImageOps
-
+from . import pictures
 from .base import Element, ParsedDocument, clean_rows, markdown_rows, rows_to_markdown
-from .ocr import ocr_image
+from .ocr import MAX_SIDE, ocr_image
 
 _HEADING = re.compile(r"^\s{0,3}(#{1,6})\s+(.*?)\s*#*$")
 _BULLET = re.compile(r"^\s*(?:[-*+\u2022]|\d{1,3}[.)])\s+(.*)")
@@ -115,22 +114,16 @@ def parse_text(path: str) -> ParsedDocument:
 
 
 def parse_image(path: str, *, enable_ocr: bool = True, ocr_backend: str = "auto") -> ParsedDocument:
-    img = ImageOps.exif_transpose(Image.open(path))
-    if img.mode not in ("RGB", "L"):
-        img = img.convert("RGB")
-    img.thumbnail((2400, 2400))
-    buf = io.BytesIO()
-    img.save(buf, format="PNG")
-    png = buf.getvalue()
+    img = pictures.open_picture(path, MAX_SIDE)
     result = ParsedDocument([], num_pages=1)
     if enable_ocr:
-        read = ocr_image(png, backend=ocr_backend)
+        read = ocr_image(img, backend=ocr_backend)
         if read.text.strip():
             result.ocr_words[1] = read.words
             result.elements.append(Element("ocr", read.text, page=1,
                                            metadata={"ocr_confidence": round(read.confidence, 3), "source": "image"}))
     # The image is also a figure, described by the vision model when one is available.
-    result.elements.append(Element("figure", "", page=1, image_bytes=png, metadata={
+    result.elements.append(Element("figure", "", page=1, image=result.pictures.add(pictures.compress(img)), metadata={
         "width": img.width, "height": img.height, "bbox": [0, 0, 1, 1], "skip_ocr": True}))
     if not result.ocr_words:
         result.warnings.append("No text was recognised in the image")

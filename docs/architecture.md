@@ -6,7 +6,7 @@ This page explains how DocuMind is built, why each part was chosen, what the cho
 
 1. **Upload.** The web server checks the type, size and limits, stores the file in PostgreSQL and adds the document to a queue, which is a status column in the `documents` table. The request returns at once.
 2. **Claim.** A background worker on any server takes the next document. It writes a lease time with a conditional `UPDATE`, so two servers never process the same file. If a server stops halfway, the lease runs out after five minutes and another one takes over. A file that fails three times is marked as failed.
-3. **Read.** Digital pages are read with PyMuPDF. Pages without a text layer go through OCR. Tables keep their rows and headers. The values printed on bar charts are paired with their labels, and charts in Word and PowerPoint files are read from the data stored inside them.
+3. **Read.** Pages are read one at a time, and pictures wait on disk instead of in memory, so a 400-page file needs hardly more memory than a short one. Digital pages are read with PyMuPDF. Pages without a text layer go through OCR. Tables keep their rows and headers. The values printed on bar charts are paired with their labels, and charts in Word and PowerPoint files are read from the data stored inside them.
 4. **Split.** Text is cut at sentence borders into passages of about 160 words with 30 words of overlap. Tables are cut between rows, and every part repeats the header.
 5. **Embed.** MiniLM turns each passage into 384 numbers that stand for its meaning. The model is stored as 8-bit ONNX, takes 23 MB and runs on a CPU. Texts are embedded one at a time: the 8-bit model scales its numbers for each batch, so in a batch a vector would depend on its neighbours, and on a CPU batching saves nothing.
 6. **Save.** Passages, their words and their vectors are written in one transaction, so a document is either fully searchable or not at all.
@@ -76,7 +76,7 @@ The pages use plain JavaScript modules and CSS. There is no build step, the firs
 | Database size | Move files to object storage, then partition `chunks` by workspace. |
 | One very large library | Add an HNSW index for libraries of that size. |
 
-What protects a busy server: at most eight answers are computed at once and forty wait. After that the server replies "busy, try again" with a `Retry-After` header instead of slowing down for everyone. Answers to repeated questions come from memory. The queue gives workspaces turns, so one person's fifty files don't hold up another person's one.
+What protects a busy server: at most eight answers are computed at once and forty wait. After that the server replies "busy, try again" with a `Retry-After` header instead of slowing down for everyone. Answers to repeated questions come from memory. The queue reads one document per person at a time, for two people at once, so one person's fifty files or hundred-page scan don't hold up another person's short file.
 
 Rate limits are counted on each server, so with three servers a visitor could reach three times the limit. A shared counter in Redis would make them exact.
 

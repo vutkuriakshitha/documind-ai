@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import threading
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -40,8 +41,7 @@ class OcrResult:
     words: list[list] = field(default_factory=list)
 
 
-def _load(image_bytes: bytes) -> Image.Image:
-    img = Image.open(io.BytesIO(image_bytes))
+def _prepare(img: Image.Image) -> Image.Image:
     if img.mode in ("RGBA", "LA", "P"):
         img = img.convert("RGBA")
         backdrop = Image.new("RGBA", img.size, "white")
@@ -64,9 +64,9 @@ def backend_name(preferred: str = "auto") -> str:
     return "rapidocr"
 
 
-def ocr_image(image_bytes: bytes, *, backend: str = "auto", sparse: bool = False, min_confidence: float = 0.4) -> OcrResult:
+def ocr_image(image: Image.Image | Path, *, backend: str = "auto", sparse: bool = False, min_confidence: float = 0.4) -> OcrResult:
     """Read the text in an image. `sparse` suits charts and labels with scattered text."""
-    img = _load(image_bytes)
+    img = _prepare(image if isinstance(image, Image.Image) else Image.open(image))
     if backend_name(backend) == "tesseract":
         return _tesseract(img, sparse, min_confidence)
     return _rapidocr(img, min_confidence)

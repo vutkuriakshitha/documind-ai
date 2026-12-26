@@ -22,6 +22,9 @@ function metaOf(doc) {
   return (parts.length ? parts : [sizeOf(doc.size_bytes)]).join(", ");
 }
 
+/** What a reader should know before trusting the answers, such as pages that were left out. */
+const noteOf = (doc) => (doc.status === "ready" ? (doc.warnings || []).filter((w) => /^(Only|No text)/.test(w)).join(". ") : "");
+
 class Row {
   constructor(id, name) {
     this.id = id;
@@ -30,9 +33,10 @@ class Row {
     this.since = 0;
     this.title = el("span.doc-name", { title: name }, name);
     this.meta = el("span.doc-meta");
+    this.note = el("span.doc-note", { hidden: true });
     this.main = el("button.doc-main", { type: "button", onclick: () => this.open() },
       el("span.glyph", { data: { kind: kindOf(name) }, "aria-hidden": "true" }, el("em", {}, extension(name))),
-      el("span.doc-text", {}, this.title, this.meta));
+      el("span.doc-text", {}, this.title, this.meta, this.note));
     this.more = el("button.icon-btn.row-more", { type: "button", "aria-label": `Actions for ${name}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => this.menu() }, icon("dots"));
     this.node = el("div.doc", {}, this.main, this.more);
   }
@@ -115,6 +119,8 @@ class Row {
     }
     this.node.classList.toggle("failed", this.doc.status === "failed");
     this.meta.textContent = metaOf(this.doc);
+    this.note.textContent = noteOf(this.doc);
+    this.note.hidden = !this.note.textContent;
     if (finished) {
       this.node.classList.add("done-now");
       this.node.addEventListener("animationend", () => this.node.classList.remove("done-now"), { once: true });

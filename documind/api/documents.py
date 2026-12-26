@@ -189,7 +189,7 @@ def chunk_image(ctx: Ctx, chunk_id: str):
         path = None
     if path is None:
         raise HTTPException(404, "No image for this passage")
-    return FileResponse(path, media_type="image/png", headers=FOR_A_DAY)
+    return FileResponse(path, headers=FOR_A_DAY)  # PNG or JPEG, by its name
 
 
 @router.post("/chunks/{chunk_id}/locate", summary="Where a passage is, and the words that support a claim")

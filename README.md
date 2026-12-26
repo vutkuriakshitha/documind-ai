@@ -15,7 +15,7 @@
 - **Explains itself.** Each source shows how closely it matched on meaning and on keywords. When the documents don't cover a question, it says so instead of guessing.
 - **Runs seven document tools.** Brief, compare, extract to table, timeline, quiz, flashcards and privacy check. Every line in their results has a source too.
 - **Works as a public website.** Start as a guest, sign up to keep your files and chats, sort documents into collections, share a chat with a link, and use an API key from your own programs.
-- **Costs nothing to run.** The embedding model (23 MB) ships in this repository and answers are assembled from exact passages, so no API key, GPU or paid service is needed. A server uses about 230 MB of memory under load.
+- **Costs nothing to run.** The embedding model (23 MB) ships in this repository and answers are assembled from exact passages, so no API key, GPU or paid service is needed. A server uses between 150 and 280 MB of memory, also while it reads a 400-page file.
 
 | Ask and check the source | Seven tools, such as a timeline |
 | --- | --- |
@@ -141,7 +141,7 @@ python -m pytest
 DOCUMIND_TEST_DATABASE_URL=postgresql://user:password@localhost/test python -m pytest   # the same tests on PostgreSQL
 ```
 
-Latest run: **248 passed on PostgreSQL, 246 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
+Latest run: **256 passed on PostgreSQL, 254 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
 
 | File | Covers | Tests |
 | --- | --- | --- |
@@ -153,8 +153,8 @@ Latest run: **248 passed on PostgreSQL, 246 passed on SQLite and 2 skipped becau
 | `test_retrieval.py` | Search quality, filters, diversity, same scores in PostgreSQL and in memory | 12 |
 | `test_api.py` | Upload to answer flow, limits, expiry, security headers | 9 |
 | `test_generation.py`, `test_llm.py` | Citations, follow-up queries, optional language models and the fallback | 12 |
-| `test_viewer.py`, `test_ingestion.py` | Every file type, OCR, tables, charts, and where the evidence is on the page | 12 |
-| `test_chats.py`, `test_queue.py`, `test_chunking.py` | Saved and shared chats, two servers sharing one queue, passages | 15 |
+| `test_viewer.py`, `test_ingestion.py` | Every file type, OCR, tables, charts, large pictures, page limits, and where the evidence is on the page | 17 |
+| `test_chats.py`, `test_queue.py`, `test_chunking.py` | Saved and shared chats, two servers sharing one queue, taking turns, passages | 18 |
 | `test_frontend.py` | Links, icons, no outside assets, landing page demos match live answers | 108 |
 
 ## Project layout

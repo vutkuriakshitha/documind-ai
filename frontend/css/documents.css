@@ -10,6 +10,8 @@
 .doc-text { min-width: 0; flex: 1; }
 .doc-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--navy); font-weight: 650; font-size: 0.9rem; line-height: 1.4; }
 .doc-meta { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--slate-2); font-size: 0.78rem; line-height: 1.45; }
+.doc-note { display: block; color: #8a5a00; font-size: 0.78rem; line-height: 1.4; }
+.doc-note[hidden] { display: none; }
 .doc.failed .doc-meta { color: var(--danger); white-space: normal; }
 
 /* file glyph: a small page that is scanned while the document is processed */
