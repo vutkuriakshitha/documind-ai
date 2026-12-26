@@ -130,13 +130,17 @@ class DocuMind:
 
     def _reporter(self, store: Store, doc_id: str) -> Progress:
         """Saves progress where any server can read it, at most about once a second."""
-        last = {"stage": "", "at": 0.0}
+        last = {"stage": "", "at": 0.0, "began": 0.0}
 
         def report(stage: str, done: int, total: int, detail: str = "") -> None:
             now = time.monotonic()
             if stage == last["stage"] and now - last["at"] < 0.8:
                 return
-            last.update(stage=stage, at=now)
+            last.update(stage=stage, at=now, began=last["began"] if stage == last["stage"] else now)
+            passed = now - last["began"]
+            left = passed / done * (total - done) if done else 0
+            if passed > 15 and left > 90:  # long enough to be worth knowing, and to make a fair guess
+                detail = f"{detail.split(' (')[0]}, {round(left / 60)} min left"
             start, end = STAGES[stage]
             if not store.report_progress(doc_id, stage, round(start + (end - start) * (done / total if total else 1.0), 3), detail):
                 raise Withdrawn(doc_id)

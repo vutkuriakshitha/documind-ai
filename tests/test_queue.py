@@ -94,6 +94,17 @@ def test_reading_stops_when_the_document_is_deleted(tmp_path, monkeypatch):
     dm.close()
 
 
+def test_a_long_document_says_how_long_it_will_take(store, monkeypatch):
+    doc_id, clock = add(store, "w", "long.pdf"), iter([100, 110, 140])
+    store.claim_next()
+    monkeypatch.setattr("documind.pipeline.time.monotonic", lambda: next(clock))
+    report, seen = DocuMind._reporter(None, store, doc_id), []
+    for page in (0, 1, 4):
+        report("read", page, 100, f"Page {page + 1} of 100 (scan, running OCR)")
+        seen.append(store.get_document(doc_id)["detail"])
+    assert seen[1] == "Page 2 of 100 (scan, running OCR)" and seen[2] == "Page 5 of 100, 16 min left"
+
+
 def test_another_server_can_open_every_file(tmp_path, samples_dir):
     """With PostgreSQL, servers share documents and files. Each has its own local folder."""
     url = fresh_database()
