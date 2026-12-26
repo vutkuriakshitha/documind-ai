@@ -3,7 +3,7 @@ import { api } from "./api.js";
 import { codeBox, onSend, passwordField, remember, wirePasswords } from "./forms.js";
 import { $, $$, copyText, el, icon, openDialog, plural, sizeOf, timeAgo, toast } from "./ui.js";
 
-const { user, accounts, usage, limits } = await api.me().catch((e) => (toast(e.message), {}));
+const { user, accounts, email: hasEmail, usage, limits } = await api.me().catch((e) => (toast(e.message), {}));
 if (!user) location.replace(accounts === false ? "/app" : `/login?next=/account${location.hash}`);
 else start();
 
@@ -58,6 +58,7 @@ function password() {
     toast("Password changed. Your other devices are logged out.");
     showSessions();
   }, (message) => message && toast(message));
+  $("#recovery").hidden = hasEmail;
   $("#new-code").addEventListener("click", () => {
     const body = el("form.field-form", { novalidate: true }, passwordField("Password", { name: "current" }), el("div.modal-actions", {}, el("button.btn", { type: "submit" }, "Create code")));
     const dialog = openDialog({ title: "New recovery code", note: "Your old code stops working.", body });

@@ -39,10 +39,14 @@ class Settings(BaseSettings):
     questions_per_minute: int = 30
     client_ip_header: str = "x-forwarded-for"  # set by the proxy in front of the server
 
-    # Free hosting that sleeps without visitors: stay awake during these hours (UTC), for example
-    # 00:30-20:30. Needs the site's public address, which Render sets by itself.
-    awake_hours: str = ""
+    # The site's public address. Render sets it by itself.
     site_url: str = Field(default="", validation_alias=AliasChoices("DOCUMIND_SITE_URL", "RENDER_EXTERNAL_URL", "site_url"))
+    # Free hosting that sleeps without visitors: stay awake during these hours (UTC), for example 00:30-20:30.
+    awake_hours: str = ""
+    # Email for forgotten passwords, sent with a free Brevo account. Links in it start with the site's
+    # address above. Without a key, people get a recovery code when they sign up.
+    brevo_api_key: str = Field(default="", validation_alias=AliasChoices("BREVO_API_KEY", "brevo_api_key"))
+    email_sender: str = ""  # an address that is confirmed in Brevo; empty means the first one there
     # Uploads start at once. This is how often an idle server also looks for work that another server
     # left behind. Each look wakes a database that sleeps when idle.
     queue_check_minutes: float = 15

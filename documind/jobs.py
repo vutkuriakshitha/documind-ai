@@ -26,7 +26,8 @@ def clean_up(service: DocuMind) -> None:
         t.run(f"DELETE FROM chats WHERE updated_at < ? AND {guest}", (limit,))
         for table in ("hidden", "collections"):
             t.run(f"DELETE FROM {table} WHERE created_at < ? AND {guest}", (limit,))
-        t.run("DELETE FROM sessions WHERE expires_at < ?", (now,))
+        for table in ("sessions", "password_resets"):
+            t.run(f"DELETE FROM {table} WHERE expires_at < ?", (now,))
     service.files.trim()
 
 

@@ -11,6 +11,8 @@ services:
         value: "true"
       - key: DOCUMIND_DATABASE_URL # asked for when the service is created
         sync: false
+      - key: BREVO_API_KEY # optional: password reset by email
+        sync: false
       - key: DOCUMIND_CLIENT_IP_HEADER
         value: cf-connecting-ip
       - key: DOCUMIND_AWAKE_HOURS # UTC, 20 hours a day: 620 of the 750 free hours in a month

@@ -11,12 +11,27 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..accounts import RESET_MINUTES
 from ..chats import to_markdown
-from .context import Context, Ctx
+from .context import Context, Ctx, Site
 from .web import SESSION_COOKIE, sign_in, sign_out
 
 router = APIRouter(prefix="/api/account", tags=["Account"])
 Password = Field(max_length=1000)
+RESET_TEXT = """Somebody, hopefully you, asked to set a new password for your DocuMind account.
+
+Open this link to choose one. It works once, for {minutes} minutes:
+{link}
+
+If it wasn't you, ignore this message. Your password stays as it is.
+"""
+RESET_HTML = """<div style="max-width:480px;margin:0 auto;padding:24px;font:16px/1.55 Manrope,'Segoe UI',Arial,sans-serif;color:#0b1f3a">
+<p style="margin:0 0 24px;font-size:18px;font-weight:700">DocuMind</p>
+<p style="margin:0 0 20px">Somebody, hopefully you, asked to set a new password for your DocuMind account.</p>
+<p style="margin:0 0 20px"><a href="{link}" style="display:inline-block;padding:12px 22px;border-radius:10px;background:#1d4ed8;color:#ffffff;font-weight:700;text-decoration:none">Choose a new password</a></p>
+<p style="margin:0 0 20px">The link works once, for {minutes} minutes. If the button doesn't work, copy this address into your browser:<br><span style="word-break:break-all;color:#475569">{link}</span></p>
+<p style="margin:0;color:#475569">If it wasn't you, ignore this message. Your password stays as it is.</p>
+</div>"""
 
 
 class SignUp(BaseModel):
@@ -33,6 +48,15 @@ class LogIn(BaseModel):
 class Reset(BaseModel):
     email: str = Field(max_length=300)
     code: str = Field(max_length=100)
+    password: str = Password
+
+
+class Forgot(BaseModel):
+    email: str = Field(max_length=300)
+
+
+class ResetLink(BaseModel):
+    token: str = Field(max_length=100, description="The part after # in the link")
     password: str = Password
 
 
@@ -84,7 +108,7 @@ def me(ctx: Ctx):
         limits = {"documents": s.max_docs_per_account, "bytes": s.account_storage_mb * 1048576, "hours": None}
     else:
         limits = {"documents": s.max_docs_per_visitor, "bytes": None, "hours": s.upload_ttl_hours}
-    return {"user": ctx.site.accounts.public(ctx.user) if ctx.user else None, "accounts": s.public_mode, "usage": used, "limits": limits}
+    return {"user": ctx.site.accounts.public(ctx.user) if ctx.user else None, "accounts": s.public_mode, "email": ctx.site.mailer is not None, "usage": used, "limits": limits}
 
 
 @router.post("/signup", status_code=201, summary="Create an account")
@@ -94,7 +118,7 @@ def sign_up(ctx: Ctx, body: SignUp):
     _limit_attempts(ctx)
     ctx.limit("signup", 10, 86400, who=ctx.site.limiter.client(ctx.request))
     user, code = ctx.site.accounts.sign_up(body.email, body.name, body.password)
-    response = _welcome(ctx, user, recovery_code=code)
+    response = _welcome(ctx, user, **({} if ctx.site.mailer else {"recovery_code": code}))
     response.status_code = 201
     return response
 
@@ -115,8 +139,39 @@ def log_out(ctx: Ctx, request: Request):
     return response
 
 
-@router.post("/reset", summary="Set a new password with a recovery code")
+@router.post("/forgot", status_code=202, summary="Send a link that sets a new password")
+def forgot(ctx: Ctx, body: Forgot):
+    mailer, email = ctx.site.mailer, ctx.site.accounts.check_email(body.email)
+    ctx.limit("forgot", 10, 3600, who=ctx.site.limiter.client(ctx.request))
+    ctx.limit("forgot", 3, 3600, who=email)
+    if mailer is None or not mailer.working:
+        raise HTTPException(503, "Email can't be sent at the moment. Please try again later.")
+    # The account is looked up in the background, so neither the answer nor its timing tells who has one.
+    mailer.in_background(_send_reset_link, ctx.site, email)
+    return {"sent": True, "minutes": RESET_MINUTES}
+
+
+def _send_reset_link(site: Site, email: str) -> None:
+    found = site.accounts.start_reset(email)
+    if found is None:
+        return
+    address, token = found
+    # The secret follows a #, which browsers keep to themselves, so it never appears in a server's log.
+    link = f"{site.service.settings.site_url.rstrip('/')}/new-password#{token}"
+    # No name in the message: anyone can sign up with somebody else's address and put an advert there.
+    site.mailer.send(address, "Set a new DocuMind password", RESET_TEXT.format(link=link, minutes=RESET_MINUTES), RESET_HTML.format(link=link, minutes=RESET_MINUTES))
+
+
+@router.post("/new-password", summary="Set a new password with the link from the email")
+def new_password(ctx: Ctx, body: ResetLink):
+    _limit_attempts(ctx)
+    return _welcome(ctx, ctx.site.accounts.finish_reset(body.token, body.password))
+
+
+@router.post("/reset", summary="Set a new password with a recovery code, on sites without email")
 def reset(ctx: Ctx, body: Reset):
+    if ctx.site.mailer:
+        raise HTTPException(410, "Recovery codes are no longer used here. Ask for a link by email instead.")
     _limit_attempts(ctx, body.email)
     user, code = ctx.site.accounts.reset_password(body.email, body.code, body.password)
     return _welcome(ctx, user, recovery_code=code)
@@ -138,8 +193,10 @@ def change_password(ctx: Ctx, body: NewPassword):
     return {"saved": True}
 
 
-@router.post("/recovery", summary="Replace the recovery code")
+@router.post("/recovery", summary="Replace the recovery code, on sites without email")
 def new_recovery_code(ctx: Ctx, body: Confirm):
+    if ctx.site.mailer:
+        raise HTTPException(410, "Recovery codes are no longer used here. Forgotten passwords are reset by email.")
     user = ctx.account(in_browser=True)
     _limit_attempts(ctx, user["email"])
     return {"recovery_code": ctx.site.accounts.new_recovery_code(user, body.password)}

@@ -3,21 +3,19 @@
 <head>
   <!-- part: head -->
   <title>Reset your DocuMind password</title>
-  <meta name="description" content="Set a new password with your recovery code.">
+  <meta name="description" content="Get a link by email that sets a new DocuMind password.">
   <link rel="stylesheet" href="/static/css/pages.css">
 </head>
 <body class="auth">
   <main class="auth-main">
     <div class="auth-top"><a class="brand" href="/" aria-label="DocuMind home"><svg viewBox="0 0 32 32" aria-hidden="true"><use href="/static/img/logo.svg#mark"/></svg><span>DocuMind</span></a></div>
     <div class="auth-box" id="auth-box">
-      <h1>Set a new password</h1>
-      <p class="auth-intro">Use the recovery code you saved when you signed up.</p>
-      <form class="field-form" id="auth-form" data-kind="reset" novalidate>
-        <label class="field"><span>Email</span><input type="email" name="email" autocomplete="username" required></label>
-        <label class="field"><span>Recovery code</span><input type="text" name="code" autocomplete="off" required placeholder="XXXXX-XXXXX-XXXXX-XXXXX" spellcheck="false" autocapitalize="characters" class="code-input"></label>
-        <label class="field"><span>New password</span><span class="with-peek"><input type="password" name="password" autocomplete="new-password" required><button class="icon-btn peek" type="button" aria-label="Show password" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="/static/img/icons.svg#eye"/></svg></button></span><small>At least 8 characters.</small></label>
+      <h1>Forgot your password?</h1>
+      <p class="auth-intro">Enter your email address, and we'll send you a link to choose a new one.</p>
+      <form class="field-form" id="auth-form" data-kind="forgot" novalidate>
+        <label class="field"><span>Email</span><input type="email" name="email" autocomplete="username" required maxlength="254"></label>
         <p class="error" id="auth-error" role="alert" hidden></p>
-        <button class="btn btn-lg" type="submit">Set password</button>
+        <button class="btn btn-lg" type="submit">Send the link</button>
       </form>
       <p class="auth-foot">Remembered it? <a href="/login">Log in</a></p>
     </div>

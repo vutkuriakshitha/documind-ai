@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -14,11 +15,13 @@ from ..accounts import Accounts
 from ..awake import KeepAwake
 from ..chats import Chats
 from ..jobs import Worker
+from ..mail import Mailer
 from ..pipeline import DocuMind
 from ..store import ChunkRecord
 from ..tools import Tools
 from .web import RateLimiter
 
+log = logging.getLogger(__name__)
 ANSWER_THREADS = 8
 MAX_WAITING = 40  # answers in progress or waiting; beyond this, asking again shortly is quicker for everybody
 
@@ -59,6 +62,16 @@ class Site:
     @cached_property
     def worker(self) -> Worker:
         return Worker(self.service)
+
+    @cached_property
+    def mailer(self) -> Mailer | None:
+        settings = self.service.settings
+        if not (settings.public_mode and settings.brevo_api_key):
+            return None
+        if not settings.site_url:
+            log.warning("Email is off: set DOCUMIND_SITE_URL, which the links in emails start with")
+            return None
+        return Mailer(settings.brevo_api_key, settings.email_sender)
 
     @cached_property
     def keep_awake(self) -> KeepAwake | None:

@@ -52,9 +52,11 @@ Free web servers lose their disk when they restart, and with several servers a f
 
 A session is a random token in an `HttpOnly` cookie, and the database stores its hash. Logging out, "log out other devices" and deleting an account really end the session, which a JWT can't do before it expires. Each server remembers a checked session for 60 seconds to save queries, so on other servers a log-out can take up to a minute to arrive.
 
-### Recovery codes, not reset emails
+### Password reset by email, through a web API
 
-Sending email reliably needs a mail service and a domain. An account gets a recovery code at sign-up instead, which sets a new password once and is then replaced.
+Free hosts block the ports for SMTP, so messages go to Brevo as HTTPS requests. A reset link holds 256 random bits, and the database stores only their hash. It works once, for 30 minutes. The secret follows a `#`, which browsers don't send to servers, so it never appears in a log. The site answers the same whether or not an address has an account. Using a link ends every session and API key, because email addresses aren't confirmed at sign-up and somebody else may have opened the account.
+
+The price is one more service, and without a domain of our own some messages may land in spam. Installations without an email key give each account a recovery code instead.
 
 ### SQLite for one person, PostgreSQL for a website
 

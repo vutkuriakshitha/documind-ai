@@ -122,11 +122,13 @@ The [API guide](https://documind-ai-6uhz.onrender.com/developers) has examples i
 
 Free web services sleep after 15 minutes without visitors, and the next visitor waits about a minute or sees a 502 error. So the server visits its own address every 10 minutes during `DOCUMIND_AWAKE_HOURS`, and an [hourly check](.github/workflows/uptime.yml) wakes it in the morning and reports when the site is down. The hours are limited because Render's free plan has 750 hours a month for all services of an account: 20 hours a day use 620.
 
+Forgotten passwords are reset with a link by email. Free web services can't use the normal email ports, so messages go through the web API of [Brevo](https://www.brevo.com), which has a free plan: set `BREVO_API_KEY`. Without it, people get a recovery code when they sign up.
+
 Answers quote the documents word for word. To have a language model write them instead, still with citations, set `LLM_API_KEY` for any service that speaks the OpenAI format. If the model is busy, the quoted answer is used.
 
 ## Security and privacy
 
-- Passwords are stored as scrypt hashes. Session tokens, API keys and recovery codes are stored only as SHA-256 hashes.
+- Passwords are stored as scrypt hashes. Session tokens, API keys and password reset links are stored only as SHA-256 hashes. A reset link works once, for 30 minutes.
 - Every query is limited to the visitor's own workspace, and tests check that nobody can reach another person's documents, pages or chats.
 - Guest files are deleted after 24 hours. Deleting an account deletes its files, chats, links and keys at once.
 - Rate limits cover sign-in attempts, uploads and questions. The pages load nothing from other sites.
@@ -139,11 +141,13 @@ python -m pytest
 DOCUMIND_TEST_DATABASE_URL=postgresql://user:password@localhost/test python -m pytest   # the same tests on PostgreSQL
 ```
 
-Latest run: **221 passed on PostgreSQL, 219 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
+Latest run: **245 passed on PostgreSQL, 243 passed on SQLite and 2 skipped because they need PostgreSQL** (Python 3.12, about 20 seconds). GitHub runs both for every push.
 
 | File | Covers | Tests |
 | --- | --- | --- |
 | `test_answers.py` | End to end answers: right fact, right file, right highlight, honest refusals, follow-ups | 26 |
+| `test_mail.py` | Password reset by email: one use, expiry, no hints about who has an account, failures | 12 |
+| `test_hosting.py` | Staying awake on free hosting | 6 |
 | `test_accounts.py` | Sign-up, log-in, recovery, sessions, API keys, separate workspaces, deletion | 19 |
 | `test_tools.py` | All seven document tools and their sources | 14 |
 | `test_retrieval.py` | Search quality, filters, diversity, same scores in PostgreSQL and in memory | 12 |
@@ -151,7 +155,7 @@ Latest run: **221 passed on PostgreSQL, 219 passed on SQLite and 2 skipped becau
 | `test_generation.py`, `test_llm.py` | Citations, follow-up queries, optional language models and the fallback | 12 |
 | `test_viewer.py`, `test_ingestion.py` | Every file type, OCR, tables, charts, and where the evidence is on the page | 12 |
 | `test_chats.py`, `test_queue.py`, `test_chunking.py` | Saved and shared chats, two servers sharing one queue, passages | 15 |
-| `test_frontend.py` | Links, icons, no outside assets, landing page demos match live answers | 102 |
+| `test_frontend.py` | Links, icons, no outside assets, landing page demos match live answers | 108 |
 
 ## Project layout
 

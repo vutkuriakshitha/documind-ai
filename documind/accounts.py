@@ -1,6 +1,6 @@
 """Accounts, sign-in sessions and API keys.
 
-Passwords are stored as scrypt hashes. Session tokens, API keys and recovery codes are long random
+Passwords are stored as scrypt hashes. Session tokens, API keys, reset links and recovery codes are long random
 strings, so a SHA-256 hash is enough for those; the originals are never stored.
 """
 
@@ -18,6 +18,7 @@ import uuid
 from .db import Database
 
 SESSION_DAYS = 30
+RESET_MINUTES = 30
 API_KEY_PREFIX = "dm_"
 MAX_API_KEYS = 5
 _EMAIL = re.compile(r"[^@\s]{1,64}@[^@\s.]+(\.[^@\s.]+)+")
@@ -55,6 +56,12 @@ CREATE TABLE IF NOT EXISTS api_keys (
     used_at {real}
 );
 CREATE INDEX IF NOT EXISTS api_keys_by_user ON api_keys(user_id);
+CREATE TABLE IF NOT EXISTS password_resets (
+    token TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at {real} NOT NULL
+);
+CREATE INDEX IF NOT EXISTS password_resets_by_user ON password_resets(user_id);
 """
 
 
@@ -116,7 +123,7 @@ class Accounts:
 
     # ------------------------------------------------------------------ checks
     @staticmethod
-    def _email(email: str) -> str:
+    def check_email(email: str) -> str:
         email = email.strip().lower()
         if len(email) > 254 or not _EMAIL.fullmatch(email):
             raise AccountError("Enter an email address like name@example.com.", "email")
@@ -146,7 +153,7 @@ class Accounts:
     # ------------------------------------------------------------------ signing up and in
     def sign_up(self, email: str, name: str, password: str) -> tuple[dict, str]:
         """Create an account and return it with its recovery code."""
-        email, name = self._email(email), self._name(name)
+        email, name = self.check_email(email), self._name(name)
         hashed, code = self._new_password(password, email), _recovery_code()
         user = {"id": uuid.uuid4().hex, "email": email, "name": name, "password": hashed, "recovery": _digest(_tidy_code(code)),
                 "workspace": uuid.uuid4().hex, "created_at": time.time()}
@@ -210,11 +217,12 @@ class Accounts:
         return self.db.run("DELETE FROM sessions WHERE user_id=? AND id != ?", (user["id"], user.get("session_id") or ""))
 
     def update_profile(self, user: dict, name: str, email: str, password: str = "") -> None:
-        name, email = self._name(name), self._email(email)
+        name, email = self._name(name), self.check_email(email)
         if email != user["email"]:
             self.confirm_password(user, password)
             if self.db.one("SELECT id FROM users WHERE email=? AND id != ?", (email, user["id"])):
                 raise AccountError("Another account uses this email.", "email")
+            self._cancel_resets(user["id"])  # a link in the old mailbox must not open the account
         self.db.run("UPDATE users SET name=?, email=? WHERE id=?", (name, email, user["id"]))
         self._forget(user["id"])
 
@@ -226,7 +234,41 @@ class Accounts:
         """Every other device is signed out."""
         self.confirm_password(user, current)
         self.db.run("UPDATE users SET password=? WHERE id=?", (self._new_password(new, user["email"]), user["id"]))
+        self._cancel_resets(user["id"])
         self.end_other_sessions(user)
+
+    # ------------------------------------------------------------------ forgotten passwords
+    def _cancel_resets(self, user_id: str) -> None:
+        self.db.run("DELETE FROM password_resets WHERE user_id=?", (user_id,))
+
+    def start_reset(self, email: str) -> tuple[str, str] | None:
+        """The address to write to and the secret part of the link, or None if there is no such account."""
+        user = self.db.one("SELECT id, email FROM users WHERE email=?", (email.strip().lower(),))
+        if user is None:
+            return None
+        token = secrets.token_urlsafe(32)
+        self.db.run("INSERT INTO password_resets(token, user_id, expires_at) VALUES(?,?,?)", (_digest(token), user["id"], time.time() + RESET_MINUTES * 60))
+        return user["email"], token
+
+    def finish_reset(self, token: str, new: str) -> dict:
+        """Set a new password with a link from an email. Links work once.
+
+        Whoever gets the link owns the mailbox, but the account may have been opened by somebody else
+        with that address. So everything that gave access before ends: sessions, API keys, other links."""
+        key, now = _digest(token), time.time()
+        user = self.db.one("SELECT u.* FROM password_resets r JOIN users u ON u.id = r.user_id WHERE r.token=? AND r.expires_at > ?", (key, now))
+        expired = AccountError("This link has expired or was already used. Ask for a new one.")
+        if user is None:
+            raise expired
+        hashed = self._new_password(new, user["email"])  # a password that is refused doesn't use up the link
+        with self.db.tx() as t:
+            if not t.run("DELETE FROM password_resets WHERE token=?", (key,)):  # used a moment ago
+                raise expired
+            t.run("UPDATE users SET password=? WHERE id=?", (hashed, user["id"]))
+            for table in ("password_resets", "sessions", "api_keys"):
+                t.run(f"DELETE FROM {table} WHERE user_id=?", (user["id"],))
+        self._forget(user["id"])
+        return user
 
     def new_recovery_code(self, user: dict, password: str) -> str:
         self.confirm_password(user, password)
@@ -250,7 +292,7 @@ class Accounts:
 
     def delete(self, user: dict) -> None:
         with self.db.tx() as t:
-            for table in ("sessions", "api_keys"):
+            for table in ("sessions", "api_keys", "password_resets"):
                 t.run(f"DELETE FROM {table} WHERE user_id=?", (user["id"],))
             t.run("DELETE FROM users WHERE id=?", (user["id"],))
         self._forget(user["id"])

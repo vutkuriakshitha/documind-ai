@@ -15,7 +15,7 @@ from .context import Ctx
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent.parent / "frontend"
 PAGES = {
-    "/": "index.html", "/app": "app.html", "/login": "login.html", "/signup": "signup.html", "/reset": "reset.html", "/account": "account.html",
+    "/": "index.html", "/app": "app.html", "/login": "login.html", "/signup": "signup.html", "/reset": "reset.html", "/new-password": "new-password.html", "/account": "account.html",
     "/developers": "developers.html", "/privacy": "privacy.html", "/terms": "terms.html",
 }
 LISTED = ("/", "/app", "/signup", "/developers", "/privacy", "/terms")  # for search engines
@@ -36,7 +36,7 @@ def _site_address(request: Request) -> str:
 
 def add_pages(app: FastAPI) -> None:
     app.mount("/static", CachedStaticFiles(directory=FRONTEND_DIR), name="static")
-    built = {name: _build(name) for name in {*PAGES.values(), "shared.html", "404.html"}}
+    built = {name: _build(name) for name in {*PAGES.values(), "reset-code.html", "shared.html", "404.html"}}
 
     def send(request: Request, name: str, status: int = 200, html: str | None = None) -> Response:
         html = (html or built[name]).replace("{{site}}", _site_address(request))
@@ -48,6 +48,8 @@ def add_pages(app: FastAPI) -> None:
 
     for route, name in PAGES.items():
         def page(request: Request, name: str = name):
+            if name == "reset.html" and not app.state.site.mailer:
+                name = "reset-code.html"
             return send(request, name)
         app.add_api_route(route, page, methods=["GET", "HEAD"], include_in_schema=False)
 
